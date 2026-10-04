@@ -21,6 +21,7 @@
 //
 
 #include "../include/core.h"
+#include "../include/perf.h"
 
 constexpr int kMaxSemiclipClients = 32;
 constexpr int kMaxPhysents = 600;
@@ -655,6 +656,7 @@ static bool IsKnifeTraceReplacementPlayer(edict_t *attacker, edict_t *target, ed
 static bool FindKnifeTraceBlockingSemiclipPlayer(edict_t *attacker, const int attackerIndex, const Vector &start, const Vector &end,
 	const float maxFraction, edict_t **blocker, float *blockerFraction)
 {
+  BotPerf::Scope perfScope(BotPerf::Metric::KnifeTraceBlocker, nullptr, 2);
 	constexpr float blockerEpsilon = 0.001f;
 
 	if (FNullEnt(attacker) || !blocker || !blockerFraction || !IsValidPlayerIndex(attackerIndex))
@@ -705,6 +707,7 @@ static bool IsKnifeTraceReplacementEntity(edict_t *attacker, edict_t *target, ed
 static bool FindKnifeTraceReplacementTarget(edict_t *attacker, edict_t *blocker, const Vector &start, const Vector &end,
 	const float blockerFraction, const float maxFraction, TraceResult *trace)
 {
+  BotPerf::Scope perfScope(BotPerf::Metric::KnifeTraceTarget, nullptr, 2);
 	constexpr float blockerEpsilon = 0.001f;
 
 	edict_t *bestTarget = nullptr;
@@ -943,6 +946,7 @@ static bool ShouldSemiclipEntity(edict_t *host, const physent_s &entity)
 
 void SemiclipUpdateUnstuckOverlapFromTouch(edict_t* first, edict_t* second)
 {
+  BotPerf::Scope perfScope(BotPerf::Metric::SemiclipTouch, nullptr, 2);
 	if (!IsValidPlayer(first) || !IsValidPlayer(second))
 		return;
 
@@ -1005,6 +1009,7 @@ void SemiclipReset(void)
 
 void SemiclipPMMove(playermove_s *pmove, qboolean /*server*/)
 {
+  BotPerf::Scope perfScope(BotPerf::Metric::SemiclipPMMove, nullptr, 2);
 	if (!g_semiclipHooksEnabled || !pmove || pmove->spectator || pmove->dead || pmove->deadflag != DEAD_NO)
 		RETURN_META(MRES_IGNORED);
 
@@ -1061,6 +1066,7 @@ void SemiclipPMMove(playermove_s *pmove, qboolean /*server*/)
 
 int SemiclipAddToFullPack_Post(entity_state_s *state, int e, edict_t *ent, edict_t *host, int /*hostflags*/, int player, uint8_t * /*pSet*/)
 {
+  BotPerf::Scope perfScope(BotPerf::Metric::SemiclipAddToFullPack, nullptr, 2);
 	if (!g_semiclipHooksEnabled || !state || !player || ent == host)
 		RETURN_META_VALUE(MRES_IGNORED, 0);
 
@@ -1117,6 +1123,7 @@ int SemiclipAddToFullPack_Post(entity_state_s *state, int e, edict_t *ent, edict
 /// </summary>
 void SemiclipTraceLine_Post(const float* v1, const float* v2, int /*fNoMonsters*/, edict_t* pentToSkip, TraceResult* ptr)
 {
+  BotPerf::Scope perfScope(BotPerf::Metric::SemiclipTraceLine, nullptr, 2);
 	// Only handle live players while semiclip is enabled and the engine returned a valid trace.
 	if (!g_semiclipHooksEnabled || !ptr || FNullEnt(pentToSkip) || !IsValidPlayer(pentToSkip) || !IsAlive(pentToSkip))
 		RETURN_META(MRES_IGNORED);

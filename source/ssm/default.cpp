@@ -1,4 +1,5 @@
 #include "../../include/core.h"
+#include "../../include/perf.h"
 extern ConVar ebot_debug;
 
 static void DebugHumanCampLeaveForZombie(Bot* bot, const char* reason)
@@ -31,6 +32,7 @@ void Bot::DefaultStart(void)
 
 void Bot::DefaultUpdate(void)
 {
+  BotPerf::Scope perfScope(BotPerf::Metric::DefaultUpdate, this, 1);
 	if (m_radioHoldPosition)
 	{
 		if (m_isSlowThink && !m_isZombieBot)

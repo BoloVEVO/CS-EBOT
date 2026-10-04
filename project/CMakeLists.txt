@@ -41,10 +41,14 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/build/ebot)
 
 # Include & source
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/../include)
-file(GLOB_RECURSE EBOT_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../source/*.cpp)
+# Reconfigure existing build directories when source files are added or removed.
+file(GLOB_RECURSE EBOT_SRC CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../source/*.cpp)
 
 # Build shared library
 add_library(${PROJECT_NAME} SHARED ${EBOT_SRC})
+# A shared object can otherwise link successfully with missing plugin functions,
+# only to fail when Metamod loads it.
+target_link_options(${PROJECT_NAME} PRIVATE "-Wl,--no-undefined")
 
 # Threads
 set(THREADS_PREFER_PTHREAD_FLAG ON)

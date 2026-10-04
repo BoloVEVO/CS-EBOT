@@ -23,6 +23,7 @@
 //
 
 #include "../include/core.h"
+#include "../include/perf.h"
 #include "../include/radio.h"
 
 #ifdef PLATFORM_WIN32
@@ -248,6 +249,7 @@ void UnregisterBreakableDamageHooks(void)
 
 void TraceLine(const Vector& start, const Vector& end, const int& ignoreFlags, edict_t* ignoreEntity, TraceResult* ptr)
 {
+  BotPerf::Scope perfScope(BotPerf::Metric::TraceLine, nullptr, 2);
 	// this function traces a line dot by dot, starting from vecStart in the direction of vecEnd,
 	// ignoring or not monsters (depending on the value of IGNORE_MONSTERS, true or false), and stops
 	// at the first obstacle encountered, returning the results of the trace in the TraceResult structure
@@ -269,6 +271,7 @@ void TraceLine(const Vector& start, const Vector& end, const int& ignoreFlags, e
 
 void TraceHull(const Vector& start, const Vector& end, const int& ignoreFlags, const int& hullNumber, edict_t* ignoreEntity, TraceResult* ptr)
 {
+  BotPerf::Scope perfScope(BotPerf::Metric::TraceHull, nullptr, 2);
 	// this function traces a hull dot by dot, starting from vecStart in the direction of vecEnd,
 	// ignoring or not monsters (depending on the value of IGNORE_MONSTERS, true or
 	// false), and stops at the first obstacle encountered, returning the results

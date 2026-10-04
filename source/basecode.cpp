@@ -25,6 +25,7 @@
 //
 
 #include "../include/core.h"
+#include "../include/perf.h"
 
 // console variables
 ConVar ebot_debug("ebot_debug", "0");
@@ -44,1119 +45,1267 @@ ConVar ebot_human_use_parachute("ebot_human_use_parachute", "0");
 extern ConVar ebot_zombie_hp_multiplier;
 extern ConVar ebot_has_semiclip;
 
-static bool IsPointInsideEntityXY(const Vector& point, edict_t* entity) {
-  constexpr float boundsEpsilon = 1.0f;
+static bool IsPointInsideEntityXY(const Vector &point, edict_t *entity)
+{
+	constexpr float boundsEpsilon = 1.0f;
 
-  return point.x >= entity->v.absmin.x - boundsEpsilon &&
-         point.x <= entity->v.absmax.x + boundsEpsilon &&
-         point.y >= entity->v.absmin.y - boundsEpsilon &&
-         point.y <= entity->v.absmax.y + boundsEpsilon;
+	return point.x >= entity->v.absmin.x - boundsEpsilon &&
+		   point.x <= entity->v.absmax.x + boundsEpsilon &&
+		   point.y >= entity->v.absmin.y - boundsEpsilon &&
+		   point.y <= entity->v.absmax.y + boundsEpsilon;
 }
 
-static bool IsFuncWaterBelow(const Vector& start, const Vector& end) {
-  edict_t* entity = nullptr;
-  while (!FNullEnt(entity = FIND_ENTITY_BY_CLASSNAME(entity, "func_water"))) {
-    if (!IsPointInsideEntityXY(start, entity))
-      continue;
+static bool IsFuncWaterBelow(const Vector &start, const Vector &end)
+{
+	edict_t *entity = nullptr;
+	while (!FNullEnt(entity = FIND_ENTITY_BY_CLASSNAME(entity, "func_water")))
+	{
+		if (!IsPointInsideEntityXY(start, entity))
+			continue;
 
-    if (entity->v.absmax.z < end.z || entity->v.absmin.z > start.z)
-      continue;
+		if (entity->v.absmax.z < end.z || entity->v.absmin.z > start.z)
+			continue;
 
-    return true;
-  }
+		return true;
+	}
 
-  return false;
+	return false;
 }
 
-static bool IsWaterBelowTrace(const Vector& start, const Vector& end,
-                              const TraceResult& trace) {
-  if (trace.fInWater || IsFuncWaterBelow(start, end))
-    return true;
+static bool IsWaterBelowTrace(const Vector &start, const Vector &end,
+							  const TraceResult &trace)
+{
+	if (trace.fInWater || IsFuncWaterBelow(start, end))
+		return true;
 
-  constexpr float waterProbeStep = 128.0f;
-  for (float z = start.z; z >= end.z; z -= waterProbeStep) {
-    if (POINT_CONTENTS(Vector(start.x, start.y, z)) == CONTENTS_WATER)
-      return true;
-  }
+	constexpr float waterProbeStep = 128.0f;
+	for (float z = start.z; z >= end.z; z -= waterProbeStep)
+	{
+		if (POINT_CONTENTS(Vector(start.x, start.y, z)) == CONTENTS_WATER)
+			return true;
+	}
 
-  return POINT_CONTENTS(end) == CONTENTS_WATER;
+	return POINT_CONTENTS(end) == CONTENTS_WATER;
 }
 
-void ResetPlayerDuckingState(const int playerIndex) {
+void ResetPlayerDuckingState(const int playerIndex)
+{
 
-  g_playerDucking[playerIndex] = false;
-  g_playerDuckingFrom[playerIndex] = 0.0f;
+	g_playerDucking[playerIndex] = false;
+	g_playerDuckingFrom[playerIndex] = 0.0f;
 }
 
-static bool HasStandingPlayerSpaceAboveDuckBoost(edict_t *player) {
-  if (FNullEnt(player))
-    return false;
+static bool HasStandingPlayerSpaceAboveDuckBoost(edict_t *player)
+{
+	if (FNullEnt(player))
+		return false;
 
-  constexpr float duckHullHalfHeight = 18.0f;
-  constexpr float standingHullHeight = 72.0f;
-  const Vector boostTraceEnd =
-      player->v.origin + Vector(0.0f, 0.0f,
-                                duckHullHalfHeight + standingHullHeight);
+	constexpr float duckHullHalfHeight = 18.0f;
+	constexpr float standingHullHeight = 72.0f;
+	const Vector boostTraceEnd =
+		player->v.origin + Vector(0.0f, 0.0f,
+								  duckHullHalfHeight + standingHullHeight);
 
-  TraceResult tr{};
-  TraceLine(player->v.origin, boostTraceEnd, TraceIgnore::Monsters, player,
-            &tr);
+	TraceResult tr{};
+	TraceLine(player->v.origin, boostTraceEnd, TraceIgnore::Monsters, player,
+			  &tr);
 
-  return tr.flFraction >= 1.0f;
+	return tr.flFraction >= 1.0f;
 }
 
 static void RunBotPlayerMove(edict_t *fakeclient, const float *viewangles,
-                             const float forwardmove, const float sidemove,
-                             const float upmove, const uint16_t buttons,
-                             const uint8_t impulse, const uint8_t msec) {
-  g_engfuncs.pfnRunPlayerMove(fakeclient, viewangles, forwardmove, sidemove,
-                              upmove, buttons, impulse, msec);
+							 const float forwardmove, const float sidemove,
+							 const float upmove, const uint16_t buttons,
+							 const uint8_t impulse, const uint8_t msec)
+{
+	BotPerf::Scope perfScope(BotPerf::Metric::RunPlayerMove, nullptr, 1);
+	perfScope.SetMoveCommand(buttons, msec);
+	perfScope.SetMoveDetails(viewangles, forwardmove, sidemove, upmove, buttons, impulse, msec);
+	g_engfuncs.pfnRunPlayerMove(fakeclient, viewangles, forwardmove, sidemove,
+								upmove, buttons, impulse, msec);
 }
 
 static bool IsPlayerOnDoubleJumpWaypoint(edict_t *player,
-                                         const int playerIndex) {
-  Bot *bot = g_botManager->GetBot(player);
-  if (bot && bot->m_isAlive)
-    return bot->m_waypoint.flags & WAYPOINT_DJUMP;
+										 const int playerIndex)
+{
+	Bot *bot = g_botManager->GetBot(player);
+	if (bot && bot->m_isAlive)
+		return bot->m_waypoint.flags & WAYPOINT_DJUMP;
 
-  const int clientIndex = playerIndex - 1;
-  if (clientIndex < 0 || clientIndex >= g_maxClients)
-    return false;
+	const int clientIndex = playerIndex - 1;
+	if (clientIndex < 0 || clientIndex >= g_maxClients)
+		return false;
 
-  const int16_t waypointIndex = g_clients[clientIndex].wp;
-  return IsValidWaypoint(waypointIndex) &&
-         (g_waypoint->GetPath(waypointIndex)->flags & WAYPOINT_DJUMP);
+	const int16_t waypointIndex = g_clients[clientIndex].wp;
+	return IsValidWaypoint(waypointIndex) &&
+		   (g_waypoint->GetPath(waypointIndex)->flags & WAYPOINT_DJUMP);
 }
 
 static void UpdatePlayerDuckingState(edict_t *player, const int playerIndex,
-                                     const float time) {
-  constexpr float duckOnlyHoldTime = 1.0f;
+									 const float time)
+{
+	constexpr float duckOnlyHoldTime = 1.0f;
 
-  if (player->v.movetype == MOVETYPE_FLY) {
-    ResetPlayerDuckingState(playerIndex);
-    return;
-  }
+	if (player->v.movetype == MOVETYPE_FLY)
+	{
+		ResetPlayerDuckingState(playerIndex);
+		return;
+	}
 
-  const int buttons = player->v.buttons;
-  const bool isDucking =
-      (buttons & IN_DUCK) && !(buttons & (IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_JUMP));
-  if (!isDucking) {
-    ResetPlayerDuckingState(playerIndex);
-    return;
-  }
+	const int buttons = player->v.buttons;
+	const bool isDucking =
+		(buttons & IN_DUCK) && !(buttons & (IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_JUMP));
+	if (!isDucking)
+	{
+		ResetPlayerDuckingState(playerIndex);
+		return;
+	}
 
-  if (g_playerDuckingFrom[playerIndex] <= 0.0f)
-    g_playerDuckingFrom[playerIndex] = time;
+	if (g_playerDuckingFrom[playerIndex] <= 0.0f)
+		g_playerDuckingFrom[playerIndex] = time;
 
-  const bool hasHeldDuck = time - g_playerDuckingFrom[playerIndex] >= duckOnlyHoldTime;
-  if (hasHeldDuck && !HasStandingPlayerSpaceAboveDuckBoost(player)) {
-    ResetPlayerDuckingState(playerIndex);
-    return;
-  }
+	const bool hasHeldDuck = time - g_playerDuckingFrom[playerIndex] >= duckOnlyHoldTime;
+	if (hasHeldDuck && !HasStandingPlayerSpaceAboveDuckBoost(player))
+	{
+		ResetPlayerDuckingState(playerIndex);
+		return;
+	}
 
-  g_playerDucking[playerIndex] = hasHeldDuck;
+	g_playerDucking[playerIndex] = hasHeldDuck;
 }
 
 // Update fast-changing cached client state used by movement, semiclip, and bots.
-void UpdateClientInfoFast(void) {
-  const float time = engine->GetTime();
-  const bool updateDucking = SemiclipHooksEnabled() && SemiclipDuckBoostEnabled();
+void UpdateClientInfoFast(void)
+{
+	BotPerf::Scope perfScope(BotPerf::Metric::UpdateClientInfoFast, nullptr, 1);
+	const float time = engine->GetTime();
+	const bool updateDucking = SemiclipHooksEnabled() && SemiclipDuckBoostEnabled();
 
-  for (int playerIndex = 1; playerIndex <= g_maxClients && playerIndex < 33;
-       ++playerIndex) {
-    edict_t *player = INDEXENT(playerIndex);
-    const int clientIndex = playerIndex - 1;
+	for (int playerIndex = 1; playerIndex <= g_maxClients && playerIndex < 33;
+		 ++playerIndex)
+	{
+		edict_t *player = INDEXENT(playerIndex);
+		const int clientIndex = playerIndex - 1;
 
-    // Drop stale cache data for disconnected or not yet initialized client slots.
-    if (!IsValidPlayer(player)) {
-      g_clients[clientIndex].team = Team::Count;
-      if (updateDucking)
-        ResetPlayerDuckingState(playerIndex);
-      continue;
-    }
+		// Drop stale cache data for disconnected or not yet initialized client slots.
+		if (!IsValidPlayer(player))
+		{
+			g_clients[clientIndex].team = Team::Count;
+			if (updateDucking)
+				ResetPlayerDuckingState(playerIndex);
+			continue;
+		}
 
-    // Refresh the cached team every fast tick so semiclip and bot logic can use
-    // cheap cached lookups instead of reading private player data repeatedly.
-    const int oldTeam = g_clients[clientIndex].team;
-    g_clients[clientIndex].team = GetTeam(player);
+		// Refresh the cached team every fast tick so semiclip and bot logic can use
+		// cheap cached lookups instead of reading private player data repeatedly.
+		const int oldTeam = g_clients[clientIndex].team;
+		g_clients[clientIndex].team = GetTeam(player);
 
-    // Keep bot team state synchronized with the same cache used by real players.
-    Bot* const bot = g_botManager->GetBot(player);
-    if (bot) {
-        bot->m_team = g_clients[clientIndex].team;
-    }
+		// Keep bot team state synchronized with the same cache used by real players.
+		Bot *const bot = g_botManager->GetBot(player);
+		if (bot)
+		{
+			bot->m_team = g_clients[clientIndex].team;
+		}
 
-    // Dead players cannot need live-player semiclip or duck boost handling.
-    if (!IsAlive(player)) {
-      if (updateDucking)
-        ResetPlayerDuckingState(playerIndex);
-      continue;
-    }
+		// Dead players cannot need live-player semiclip or duck boost handling.
+		if (!IsAlive(player))
+		{
+			if (updateDucking)
+				ResetPlayerDuckingState(playerIndex);
+			continue;
+		}
 
+		// When a player changes team while intersecting someone they were already
+		// semiclipping with, enable a short temporary pair semiclip to prevent
+		// the engine from pushing either player upward through the ceiling.
+		if (oldTeam != g_clients[clientIndex].team)
+		{
+			if (SemiclipHooksEnabled())
+				SemiclipCheckChangedConditions(player, playerIndex, g_clients[clientIndex].team, time);
 
-    // When a player changes team while intersecting someone they were already
-    // semiclipping with, enable a short temporary pair semiclip to prevent
-    // the engine from pushing either player upward through the ceiling.
-    if (oldTeam != g_clients[clientIndex].team)
-    {
-        if(SemiclipHooksEnabled())
-            SemiclipCheckChangedConditions(player, playerIndex, g_clients[clientIndex].team, time);
+			if (bot)
+			{
+				bot->ClearRadioFollow();
+				bot->ClearRadioHoldPosition();
+			}
+		}
 
-        if (bot) {
-            bot->ClearRadioFollow();
-            bot->ClearRadioHoldPosition();
-        }
-    }
+		// Keep that temporary pair semiclip alive while the players are still
+		// touching. This runs at the fast cache tick rate instead of every PM_Move.
+		if (SemiclipHooksEnabled())
+			SemiclipRefreshChangedConditions(player, playerIndex, g_clients[clientIndex].team, time);
 
-    // Keep that temporary pair semiclip alive while the players are still
-    // touching. This runs at the fast cache tick rate instead of every PM_Move.
-    if (SemiclipHooksEnabled())
-        SemiclipRefreshChangedConditions(player, playerIndex, g_clients[clientIndex].team, time);
+		// Update cached duck-only state used by semiclip boost logic, or clear it
+		// when the player's current team is not allowed to use duck boost.
+		if (updateDucking)
+		{
+			if (SemiclipDuckBoostAllowedForTeam(g_clients[clientIndex].team))
+			{
+				if (bot && !IsPlayerOnDoubleJumpWaypoint(player, playerIndex) &&
+					!HasStandingPlayerSpaceAboveDuckBoost(player))
+				{
+					ResetPlayerDuckingState(playerIndex);
+					continue;
+				}
 
-    // Update cached duck-only state used by semiclip boost logic, or clear it
-    // when the player's current team is not allowed to use duck boost.
-    if (updateDucking) {
-      if (SemiclipDuckBoostAllowedForTeam(g_clients[clientIndex].team)) {
-        if (bot && !IsPlayerOnDoubleJumpWaypoint(player, playerIndex) &&
-            !HasStandingPlayerSpaceAboveDuckBoost(player)) {
-          ResetPlayerDuckingState(playerIndex);
-          continue;
-        }
-
-        if(!bot)
-            UpdatePlayerDuckingState(player, playerIndex, time);
-        else if (bot && bot->m_zombieBoostDuckUntil <= time && g_playerDucking[playerIndex])
-            ResetPlayerDuckingState(playerIndex);
-      }
-      else
-        ResetPlayerDuckingState(playerIndex);
-    }
-  }
+				if (!bot)
+					UpdatePlayerDuckingState(player, playerIndex, time);
+				else if (bot && bot->m_zombieBoostDuckUntil <= time && g_playerDucking[playerIndex])
+					ResetPlayerDuckingState(playerIndex);
+			}
+			else
+				ResetPlayerDuckingState(playerIndex);
+		}
+	}
 }
 
-float Bot::InFieldOfView(const Vector &destination) {
-  const float absoluteAngle =
-      cabsf(AngleMod(pev->v_angle.y) - AngleMod(destination.ToYaw()));
-  if (absoluteAngle > 180.0f)
-    return 360.0f - absoluteAngle;
-  return absoluteAngle;
+float Bot::InFieldOfView(const Vector &destination)
+{
+	const float absoluteAngle =
+		cabsf(AngleMod(pev->v_angle.y) - AngleMod(destination.ToYaw()));
+	if (absoluteAngle > 180.0f)
+		return 360.0f - absoluteAngle;
+	return absoluteAngle;
 }
 
-bool Bot::IsInViewCone(const Vector &origin) {
-  return ::IsInViewCone(origin, m_myself);
+bool Bot::IsInViewCone(const Vector &origin)
+{
+	return ::IsInViewCone(origin, m_myself);
 }
 
-bool Bot::CheckVisibility(edict_t *targetEntity) {
-  if (FNullEnt(targetEntity))
-    return false;
+bool Bot::CheckVisibility(edict_t *targetEntity)
+{
+	BotPerf::Scope perfScope(BotPerf::Metric::CheckVisibility, this, 1);
+	if (FNullEnt(targetEntity))
+		return false;
 
-  TraceResult tr;
-  const Vector eyes = EyePosition();
-  Vector spot = (targetEntity->v.absmin + (targetEntity->v.size * 0.5f)) +
-                targetEntity->v.view_ofs;
+	TraceResult tr;
+	const Vector eyes = EyePosition();
+	Vector spot = (targetEntity->v.absmin + (targetEntity->v.size * 0.5f)) +
+				  targetEntity->v.view_ofs;
 
-  const int ignoreFlags =
-      m_isZombieBot
-          ? (ebot_has_semiclip.GetBool() ? TraceIgnore::Monsters
-                                         : TraceIgnore::Nothing)
-          : (ebot_aim_trace_consider_glass.GetBool() ? TraceIgnore::Monsters
-                                                     : TraceIgnore::Everything);
-  TraceLine(eyes, spot, ignoreFlags, m_myself, &tr);
-  if (tr.flFraction > 0.99f ||
-      (!FNullEnt(tr.pHit) && tr.pHit == targetEntity)) {
-    m_enemyOrigin = spot;
-    return true;
-  }
+	const int ignoreFlags =
+		m_isZombieBot
+			? (ebot_has_semiclip.GetBool() ? TraceIgnore::Monsters
+										   : TraceIgnore::Nothing)
+			: (ebot_aim_trace_consider_glass.GetBool() ? TraceIgnore::Monsters
+													   : TraceIgnore::Everything);
+	TraceLine(eyes, spot, ignoreFlags, m_myself, &tr);
+	if (tr.flFraction > 0.99f ||
+		(!FNullEnt(tr.pHit) && tr.pHit == targetEntity))
+	{
+		m_enemyOrigin = spot;
+		return true;
+	}
 
-  return false;
+	return false;
 }
 
-bool Bot::CheckEntityVisibility(edict_t *targetEntity) {
-  if (FNullEnt(targetEntity))
-    return false;
+bool Bot::CheckEntityVisibility(edict_t *targetEntity)
+{
+	if (FNullEnt(targetEntity))
+		return false;
 
-  TraceResult tr;
-  const Vector origin = GetBoxOrigin(targetEntity);
-  TraceLine(EyePosition(), origin, TraceIgnore::Everything, m_myself, &tr);
-  if (tr.flFraction > 0.99f ||
-      (!FNullEnt(tr.pHit) && tr.pHit == targetEntity)) {
-    m_entityOrigin = origin;
-    return true;
-  }
+	TraceResult tr;
+	const Vector origin = GetBoxOrigin(targetEntity);
+	TraceLine(EyePosition(), origin, TraceIgnore::Everything, m_myself, &tr);
+	if (tr.flFraction > 0.99f ||
+		(!FNullEnt(tr.pHit) && tr.pHit == targetEntity))
+	{
+		m_entityOrigin = origin;
+		return true;
+	}
 
-  return false;
+	return false;
 }
 
 bool Bot::IsEnemyViewable(edict_t *player) { return CheckVisibility(player); }
 
 // this function checks buttons for use button waypoint
-edict_t *Bot::FindButton(void) {
-  float nearestDistance = 9999999.0f, distance;
-  edict_t *searchEntity = nullptr, *foundEntity = nullptr;
+edict_t *Bot::FindButton(void)
+{
+	float nearestDistance = 9999999.0f, distance;
+	edict_t *searchEntity = nullptr, *foundEntity = nullptr;
 
-  // find the nearest button which can open our target
-  while (!FNullEnt(searchEntity = FIND_ENTITY_IN_SPHERE(searchEntity,
-                                                        pev->origin, 512.0f))) {
-    if (!cstrncmp("func_button", STRING(searchEntity->v.classname), 12) ||
-        !cstrncmp("func_rot_button", STRING(searchEntity->v.classname), 16)) {
-      distance =
-          (pev->origin - GetEntityOrigin(searchEntity)).GetLengthSquared();
-      if (distance < nearestDistance) {
-        nearestDistance = distance;
-        foundEntity = searchEntity;
-      }
-    }
-  }
+	// find the nearest button which can open our target
+	while (!FNullEnt(searchEntity = FIND_ENTITY_IN_SPHERE(searchEntity,
+														  pev->origin, 512.0f)))
+	{
+		if (!cstrncmp("func_button", STRING(searchEntity->v.classname), 12) ||
+			!cstrncmp("func_rot_button", STRING(searchEntity->v.classname), 16))
+		{
+			distance =
+				(pev->origin - GetEntityOrigin(searchEntity)).GetLengthSquared();
+			if (distance < nearestDistance)
+			{
+				nearestDistance = distance;
+				foundEntity = searchEntity;
+			}
+		}
+	}
 
-  return foundEntity;
+	return foundEntity;
 }
 
-bool Bot::CheckGrenadeThrow(edict_t *targetEntity) {
-  if (!m_hasEnemiesNear)
-    return false;
+bool Bot::CheckGrenadeThrow(edict_t *targetEntity)
+{
+	if (!m_hasEnemiesNear)
+		return false;
 
-  if (!chanceof(ebot_use_grenade_percent.GetInt()))
-    return false;
+	if (!chanceof(ebot_use_grenade_percent.GetInt()))
+		return false;
 
-  if (FNullEnt(targetEntity))
-    return false;
+	if (FNullEnt(targetEntity))
+		return false;
 
-  const int grenadeToThrow = CheckGrenades();
-  if (grenadeToThrow == -1)
-    return false;
+	const int grenadeToThrow = CheckGrenades();
+	if (grenadeToThrow == -1)
+		return false;
 
-  m_throw = nullvec;
-  int th = -1;
-  const Vector targetOrigin = GetBottomOrigin(targetEntity);
-  if (grenadeToThrow == Weapon::HeGrenade) {
-    float distance = (targetOrigin - pev->origin).GetLengthSquared();
+	m_throw = nullvec;
+	int th = -1;
+	const Vector targetOrigin = GetBottomOrigin(targetEntity);
+	if (grenadeToThrow == Weapon::HeGrenade)
+	{
+		float distance = (targetOrigin - pev->origin).GetLengthSquared();
 
-    // is enemy to high to throw
-    if ((targetOrigin.z > (pev->origin.z + 650.0f)) ||
-        !(targetEntity->v.flags & (FL_ONGROUND | FL_DUCKING)))
-      distance = 9999999.0f; // just some crazy value
+		// is enemy to high to throw
+		if ((targetOrigin.z > (pev->origin.z + 650.0f)) ||
+			!(targetEntity->v.flags & (FL_ONGROUND | FL_DUCKING)))
+			distance = 9999999.0f; // just some crazy value
 
-    // enemy is within a good throwing distance ?
-    if (distance > squaredf(600.0f) && distance < squaredf(1200.0f)) {
-      bool allowThrowing = true;
-      if (allowThrowing && m_seeEnemyTime + 2.0f < engine->GetTime()) {
-        Vector enemyPredict =
-            ((targetEntity->v.velocity * 0.5f).SkipZ() + targetOrigin);
-        int16_t searchTab[4], count = 4;
+		// enemy is within a good throwing distance ?
+		if (distance > squaredf(600.0f) && distance < squaredf(1200.0f))
+		{
+			bool allowThrowing = true;
+			if (allowThrowing && m_seeEnemyTime + 2.0f < engine->GetTime())
+			{
+				Vector enemyPredict =
+					((targetEntity->v.velocity * 0.5f).SkipZ() + targetOrigin);
+				int16_t searchTab[4], count = 4;
 
-        float searchRadius = targetEntity->v.velocity.GetLength2D();
+				float searchRadius = targetEntity->v.velocity.GetLength2D();
 
-        // check the search radius
-        if (searchRadius < 128.0f)
-          searchRadius = 128.0f;
+				// check the search radius
+				if (searchRadius < 128.0f)
+					searchRadius = 128.0f;
 
-        // search waypoints
-        g_waypoint->FindInRadius(enemyPredict, searchRadius, searchTab, &count);
+				// search waypoints
+				g_waypoint->FindInRadius(enemyPredict, searchRadius, searchTab, &count);
 
-        while (count > 0) {
-          allowThrowing = true;
+				while (count > 0)
+				{
+					allowThrowing = true;
 
-          // check the throwing
-          const Vector eyePosition = EyePosition();
-          const Vector wpOrigin =
-              g_waypoint->GetPath(searchTab[count--])->origin;
-          Vector src = CheckThrow(eyePosition, wpOrigin);
+					// check the throwing
+					const Vector eyePosition = EyePosition();
+					const Vector wpOrigin =
+						g_waypoint->GetPath(searchTab[count--])->origin;
+					Vector src = CheckThrow(eyePosition, wpOrigin);
 
-          if (src.GetLengthSquared() < squaredf(100.0f))
-            src = CheckToss(eyePosition, wpOrigin);
+					if (src.GetLengthSquared() < squaredf(100.0f))
+						src = CheckToss(eyePosition, wpOrigin);
 
-          if (src.IsNull())
-            allowThrowing = false;
+					if (src.IsNull())
+						allowThrowing = false;
 
-          m_throw = src;
-          break;
-        }
-      }
+					m_throw = src;
+					break;
+				}
+			}
 
-      // start explosive grenade throwing?
-      if (allowThrowing)
-        th = 1;
-    }
-  } else if ((grenadeToThrow == Weapon::FbGrenade ||
-              grenadeToThrow == Weapon::SmGrenade) &&
-             (targetOrigin - pev->origin).GetLengthSquared() <
-                 squaredf(800.0f)) {
-    bool allowThrowing = true;
-    CArray<int16_t> inRadius;
+			// start explosive grenade throwing?
+			if (allowThrowing)
+				th = 1;
+		}
+	}
+	else if ((grenadeToThrow == Weapon::FbGrenade ||
+			  grenadeToThrow == Weapon::SmGrenade) &&
+			 (targetOrigin - pev->origin).GetLengthSquared() <
+				 squaredf(800.0f))
+	{
+		bool allowThrowing = true;
+		CArray<int16_t> inRadius;
 
-    g_waypoint->FindInRadius(inRadius, 256.0f,
-                             targetOrigin +
-                                 (targetEntity->v.velocity * 0.5f).SkipZ());
+		g_waypoint->FindInRadius(inRadius, 256.0f,
+								 targetOrigin +
+									 (targetEntity->v.velocity * 0.5f).SkipZ());
 
-    int16_t i;
-    Vector wpOrigin, eyePosition, src;
-    for (i = 0; i < inRadius.Size(); i++) {
-      wpOrigin = g_waypoint->GetPath(inRadius.Get(i))->origin;
-      eyePosition = EyePosition();
-      src = CheckThrow(eyePosition, wpOrigin);
+		int16_t i;
+		Vector wpOrigin, eyePosition, src;
+		for (i = 0; i < inRadius.Size(); i++)
+		{
+			wpOrigin = g_waypoint->GetPath(inRadius.Get(i))->origin;
+			eyePosition = EyePosition();
+			src = CheckThrow(eyePosition, wpOrigin);
 
-      if (src.GetLengthSquared() < squaredf(100.0f))
-        src = CheckToss(eyePosition, wpOrigin);
+			if (src.GetLengthSquared() < squaredf(100.0f))
+				src = CheckToss(eyePosition, wpOrigin);
 
-      if (src.IsNull())
-        continue;
+			if (src.IsNull())
+				continue;
 
-      m_throw = src;
-      allowThrowing = true;
-      break;
-    }
+			m_throw = src;
+			allowThrowing = true;
+			break;
+		}
 
-    // start concussion grenade throwing?
-    if (allowThrowing)
-      th = grenadeToThrow == Weapon::FbGrenade ? 2 : 3;
-  }
+		// start concussion grenade throwing?
+		if (allowThrowing)
+			th = grenadeToThrow == Weapon::FbGrenade ? 2 : 3;
+	}
 
-  if (m_throw.IsNull())
-    return false;
+	if (m_throw.IsNull())
+		return false;
 
-  switch (th) {
-  case 1: {
-    SetProcess(Process::ThrowHE, "throwing HE grenade", false,
-               engine->GetTime() + 5.0f);
-    break;
-  }
-  case 2: {
-    SetProcess(Process::ThrowFB, "throwing FB grenade", false,
-               engine->GetTime() + 5.0f);
-    break;
-  }
-  case 3: {
-    SetProcess(Process::ThrowSM, "throwing SM grenade", false,
-               engine->GetTime() + 5.0f);
-    break;
-  }
-  }
+	switch (th)
+	{
+	case 1:
+	{
+		SetProcess(Process::ThrowHE, "throwing HE grenade", false,
+				   engine->GetTime() + 5.0f);
+		break;
+	}
+	case 2:
+	{
+		SetProcess(Process::ThrowFB, "throwing FB grenade", false,
+				   engine->GetTime() + 5.0f);
+		break;
+	}
+	case 3:
+	{
+		SetProcess(Process::ThrowSM, "throwing SM grenade", false,
+				   engine->GetTime() + 5.0f);
+		break;
+	}
+	}
 
-  return true;
+	return true;
 }
 
-bool Bot::ShouldHoldHumanCampForGrenadeThrow(void) {
-  if (m_isZombieBot || !IsValidWaypoint(m_currentWaypointIndex))
-    return false;
+bool Bot::ShouldHoldHumanCampForGrenadeThrow(void)
+{
+	if (m_isZombieBot || !IsValidWaypoint(m_currentWaypointIndex))
+		return false;
 
-  if (m_currentProcess != Process::ThrowHE &&
-      m_currentProcess != Process::ThrowFB &&
-      m_currentProcess != Process::ThrowSM)
-    return false;
+	if (m_currentProcess != Process::ThrowHE &&
+		m_currentProcess != Process::ThrowFB &&
+		m_currentProcess != Process::ThrowSM)
+		return false;
 
-  return m_currentWaypointIndex == m_zhCampPointIndex ||
-         m_currentWaypointIndex == m_myMeshWaypoint;
+	return m_currentWaypointIndex == m_zhCampPointIndex ||
+		   m_currentWaypointIndex == m_myMeshWaypoint;
 }
 
-void Bot::HoldHumanCampForGrenadeThrow(void) {
-  if (!ShouldHoldHumanCampForGrenadeThrow())
-    return;
+void Bot::HoldHumanCampForGrenadeThrow(void)
+{
+	if (!ShouldHoldHumanCampForGrenadeThrow())
+		return;
 
-  m_navNode.Clear();
-  m_currentGoalIndex = m_currentWaypointIndex;
-  m_moveSpeed = 0.0f;
-  m_strafeSpeed = 0.0f;
-  m_buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_JUMP);
-  ResetStuck();
+	m_navNode.Clear();
+	m_currentGoalIndex = m_currentWaypointIndex;
+	m_moveSpeed = 0.0f;
+	m_strafeSpeed = 0.0f;
+	m_buttons &= ~(IN_FORWARD | IN_BACK | IN_MOVELEFT | IN_MOVERIGHT | IN_JUMP);
+	ResetStuck();
 }
 
-bool Bot::CheckReachable(void) {
-  if (FNullEnt(m_nearestEnemy))
-    return m_isEnemyReachable = false;
+bool Bot::CheckReachable(void)
+{
+	BotPerf::Scope perfScope(BotPerf::Metric::CheckReachable, this, 1);
+	if (FNullEnt(m_nearestEnemy))
+		return m_isEnemyReachable = false;
 
-  const bool enemyOnGround =
-      !!(m_nearestEnemy->v.flags & (FL_ONGROUND | FL_PARTIALGROUND));
-  const bool enemyInWater = m_nearestEnemy->v.waterlevel >= 2;
-  const bool enemyOnLadder = m_nearestEnemy->v.movetype == MOVETYPE_FLY;
-  if (!m_isZombieBot && IsZombieEntity(m_nearestEnemy) && !enemyOnGround &&
-      !enemyInWater && !enemyOnLadder)
-    return m_isEnemyReachable = false;
+	const bool enemyOnGround =
+		!!(m_nearestEnemy->v.flags & (FL_ONGROUND | FL_PARTIALGROUND));
+	const bool enemyInWater = m_nearestEnemy->v.waterlevel >= 2;
+	const bool enemyOnLadder = m_nearestEnemy->v.movetype == MOVETYPE_FLY;
+	if (!m_isZombieBot && IsZombieEntity(m_nearestEnemy) && !enemyOnGround &&
+		!enemyInWater && !enemyOnLadder)
+		return m_isEnemyReachable = false;
 
-  // path matrix returns 0 if we are on the same waypoint
-  if (Math::FltZero(m_enemyDistance))
-    return m_isEnemyReachable = true;
+	// path matrix returns 0 if we are on the same waypoint
+	if (Math::FltZero(m_enemyDistance))
+		return m_isEnemyReachable = true;
 
-  const int enemyIndex = ENTINDEX(m_nearestEnemy) - 1;
-  const int maxClients = cmin(engine->GetMaxClients(), 32);
-  if (enemyIndex < 0 || enemyIndex >= maxClients)
-    return m_isEnemyReachable = false;
+	const int enemyIndex = ENTINDEX(m_nearestEnemy) - 1;
+	const int maxClients = cmin(engine->GetMaxClients(), 32);
+	if (enemyIndex < 0 || enemyIndex >= maxClients)
+		return m_isEnemyReachable = false;
 
-  const int nearest = g_clients[enemyIndex].wp;
-  if (m_currentWaypointIndex == nearest || m_prevWptIndex[0] == nearest)
-    return m_isEnemyReachable = true;
+	const int nearest = g_clients[enemyIndex].wp;
+	if (m_currentWaypointIndex == nearest || m_prevWptIndex[0] == nearest)
+		return m_isEnemyReachable = true;
 
-  if (m_isZombieBot) {
-    if (m_navNode.IsEmpty()) {
-      if ((pev->origin - m_nearestEnemy->v.origin).GetLengthSquared() <
-          squaredf(96.0f))
-        return m_isEnemyReachable = true;
-    }
+	if (m_isZombieBot)
+	{
+		if (m_navNode.IsEmpty())
+		{
+			if ((pev->origin - m_nearestEnemy->v.origin).GetLengthSquared() <
+				squaredf(96.0f))
+				return m_isEnemyReachable = true;
+		}
 
-    if (m_waypoint.flags & WAYPOINT_ZOMBIEPUSH) {
-      if ((pev->origin - m_nearestEnemy->v.origin).GetLengthSquared() <
-          squaredf(32.0f))
-        return m_isEnemyReachable = true;
+		if (m_waypoint.flags & WAYPOINT_ZOMBIEPUSH)
+		{
+			if ((pev->origin - m_nearestEnemy->v.origin).GetLengthSquared() <
+				squaredf(32.0f))
+				return m_isEnemyReachable = true;
 
-      return m_isEnemyReachable = false;
-    }
+			return m_isEnemyReachable = false;
+		}
 
-    if (pev->flags & FL_DUCKING ||
-        m_nearestEnemy->v.flags & FL_DUCKING) // diff 1
-    {
-      if ((pev->origin - m_nearestEnemy->v.origin).GetLengthSquared() >
-          squaredf(96.0f))
-        return m_isEnemyReachable = false;
-    } else if ((pev->origin - m_nearestEnemy->v.origin).GetLengthSquared() >
-               squaredf(768.0f))
-      return m_isEnemyReachable = false;
-  } else {
-    if (pev->flags & FL_DUCKING &&
-        m_nearestEnemy->v.flags & FL_DUCKING) // diff 2
-    {
-      if ((pev->origin - m_nearestEnemy->v.origin).GetLengthSquared() >
-          squaredf(128.0f))
-        return m_isEnemyReachable = false;
-    } else if ((pev->origin - (m_nearestEnemy->v.origin +
-                               m_nearestEnemy->v.velocity.SkipZ() * 0.54f))
-                   .GetLengthSquared() > squaredf(192.0f))
-      return m_isEnemyReachable = false;
-  }
+		if (pev->flags & FL_DUCKING ||
+			m_nearestEnemy->v.flags & FL_DUCKING) // diff 1
+		{
+			if ((pev->origin - m_nearestEnemy->v.origin).GetLengthSquared() >
+				squaredf(96.0f))
+				return m_isEnemyReachable = false;
+		}
+		else if ((pev->origin - m_nearestEnemy->v.origin).GetLengthSquared() >
+				 squaredf(768.0f))
+			return m_isEnemyReachable = false;
+	}
+	else
+	{
+		if (pev->flags & FL_DUCKING &&
+			m_nearestEnemy->v.flags & FL_DUCKING) // diff 2
+		{
+			if ((pev->origin - m_nearestEnemy->v.origin).GetLengthSquared() >
+				squaredf(128.0f))
+				return m_isEnemyReachable = false;
+		}
+		else if ((pev->origin - (m_nearestEnemy->v.origin +
+								 m_nearestEnemy->v.velocity.SkipZ() * 0.54f))
+					 .GetLengthSquared() > squaredf(192.0f))
+			return m_isEnemyReachable = false;
+	}
 
-  if (pev->waterlevel < 2) {
-    if (m_nearestEnemy->v.origin.z > (pev->origin.z + 62.0f) ||
-        m_nearestEnemy->v.origin.z < (pev->origin.z - 100.0f))
-      return m_isEnemyReachable = false;
-  }
+	if (pev->waterlevel < 2)
+	{
+		if (m_nearestEnemy->v.origin.z > (pev->origin.z + 62.0f) ||
+			m_nearestEnemy->v.origin.z < (pev->origin.z - 100.0f))
+			return m_isEnemyReachable = false;
+	}
 
-  TraceResult tr;
-  TraceHull(pev->origin, m_nearestEnemy->v.origin, TraceIgnore::Nothing,
-            head_hull, m_myself, &tr);
+	TraceResult tr;
+	TraceHull(pev->origin, m_nearestEnemy->v.origin, TraceIgnore::Nothing,
+			  head_hull, m_myself, &tr);
 
-  // we're not sure, return the current one
-  if (tr.fAllSolid)
-    return m_isEnemyReachable;
+	// we're not sure, return the current one
+	if (tr.fAllSolid)
+		return m_isEnemyReachable;
 
-  if (tr.fStartSolid)
-    return m_isEnemyReachable = false;
+	if (tr.fStartSolid)
+		return m_isEnemyReachable = false;
 
-  if (!FNullEnt(tr.pHit)) {
-    if (!cstrcmp("func_illusionary", STRING(tr.pHit->v.classname)))
-      return m_isEnemyReachable = false;
+	if (!FNullEnt(tr.pHit))
+	{
+		if (!cstrcmp("func_illusionary", STRING(tr.pHit->v.classname)))
+			return m_isEnemyReachable = false;
 
-    if (!cstrcmp("func_wall", STRING(tr.pHit->v.classname)))
-      return m_isEnemyReachable = false;
+		if (!cstrcmp("func_wall", STRING(tr.pHit->v.classname)))
+			return m_isEnemyReachable = false;
 
-    if (GetTeam(tr.pHit) != m_team) {
-      if (!g_waypoint->MustJump(pev->origin, m_nearestEnemy->v.origin))
-        return m_isEnemyReachable = true;
-      else if (tr.flFraction >= 1.0f) {
-        if (tr.fInWater)
-          return m_isEnemyReachable = true;
-        else
-          return m_isEnemyReachable = false;
-      }
-    }
-  }
+		if (GetTeam(tr.pHit) != m_team)
+		{
+			if (!g_waypoint->MustJump(pev->origin, m_nearestEnemy->v.origin))
+				return m_isEnemyReachable = true;
+			else if (tr.flFraction >= 1.0f)
+			{
+				if (tr.fInWater)
+					return m_isEnemyReachable = true;
+				else
+					return m_isEnemyReachable = false;
+			}
+		}
+	}
 
-  if (tr.flFraction >= 1.0f &&
-      !g_waypoint->MustJump(pev->origin, m_nearestEnemy->v.origin))
-    return m_isEnemyReachable = true;
+	if (tr.flFraction >= 1.0f &&
+		!g_waypoint->MustJump(pev->origin, m_nearestEnemy->v.origin))
+		return m_isEnemyReachable = true;
 
-  return m_isEnemyReachable = false;
+	return m_isEnemyReachable = false;
 }
 
-bool Bot::IsEnemyReachableToPosition(const Vector &origin) {
-  TraceResult tr;
-  for (const Clients &client : g_clients) {
-    if (client.ent == m_myself)
-      continue;
+bool Bot::IsEnemyReachableToPosition(const Vector &origin)
+{
+	TraceResult tr;
+	for (const Clients &client : g_clients)
+	{
+		if (client.ent == m_myself)
+			continue;
 
-    if (client.team == m_team)
-      continue;
+		if (client.team == m_team)
+			continue;
 
-    if (!IsAlive(client.ent))
-      continue;
+		if (!IsAlive(client.ent))
+			continue;
 
-    if (pev->flags & FL_DUCKING && client.ent->v.flags & FL_DUCKING) // diff 2
-    {
-      if ((origin - client.ent->v.origin).GetLengthSquared() > squaredf(64.0f))
-        continue;
-    } else if ((origin -
-                (client.ent->v.origin + client.ent->v.velocity * 0.54f))
-                   .GetLengthSquared() > squaredf(192.0f))
-      continue;
+		if (pev->flags & FL_DUCKING && client.ent->v.flags & FL_DUCKING) // diff 2
+		{
+			if ((origin - client.ent->v.origin).GetLengthSquared() > squaredf(64.0f))
+				continue;
+		}
+		else if ((origin -
+				  (client.ent->v.origin + client.ent->v.velocity * 0.54f))
+					 .GetLengthSquared() > squaredf(192.0f))
+			continue;
 
-    if (pev->waterlevel < 2) {
-      if (client.ent->v.origin.z > (origin.z + 62.0f) ||
-          client.ent->v.origin.z < (origin.z - 100.0f))
-        continue;
-    }
+		if (pev->waterlevel < 2)
+		{
+			if (client.ent->v.origin.z > (origin.z + 62.0f) ||
+				client.ent->v.origin.z < (origin.z - 100.0f))
+				continue;
+		}
 
-    TraceHull(origin, client.ent->v.origin, TraceIgnore::Nothing, head_hull,
-              m_myself, &tr);
+		TraceHull(origin, client.ent->v.origin, TraceIgnore::Nothing, head_hull,
+				  m_myself, &tr);
 
-    // don't take a risk
-    if (tr.fAllSolid)
-      return true;
+		// don't take a risk
+		if (tr.fAllSolid)
+			return true;
 
-    if (tr.fStartSolid)
-      continue;
+		if (tr.fStartSolid)
+			continue;
 
-    if (!FNullEnt(tr.pHit)) {
-      if (!cstrcmp("func_illusionary", STRING(tr.pHit->v.classname)))
-        continue;
+		if (!FNullEnt(tr.pHit))
+		{
+			if (!cstrcmp("func_illusionary", STRING(tr.pHit->v.classname)))
+				continue;
 
-      if (!cstrcmp("func_wall", STRING(tr.pHit->v.classname)))
-        continue;
+			if (!cstrcmp("func_wall", STRING(tr.pHit->v.classname)))
+				continue;
 
-      if (GetTeam(tr.pHit) != m_team) {
-        if (!g_waypoint->MustJump(origin, client.ent->v.origin))
-          return true;
-        else if (tr.flFraction >= 1.0f) {
-          if (tr.fInWater)
-            return true;
-          else
-            continue;
-        }
-      }
-    }
+			if (GetTeam(tr.pHit) != m_team)
+			{
+				if (!g_waypoint->MustJump(origin, client.ent->v.origin))
+					return true;
+				else if (tr.flFraction >= 1.0f)
+				{
+					if (tr.fInWater)
+						return true;
+					else
+						continue;
+				}
+			}
+		}
 
-    if (tr.flFraction >= 1.0f &&
-        (!tr.fInWater || !g_waypoint->MustJump(origin, client.ent->v.origin)))
-      return true;
-  }
+		if (tr.flFraction >= 1.0f &&
+			(!tr.fInWater || !g_waypoint->MustJump(origin, client.ent->v.origin)))
+			return true;
+	}
 
-  return false;
+	return false;
 }
 
-bool Bot::IsFriendReachableToPosition(const Vector &origin) {
-  TraceResult tr;
-  for (const Clients &client : g_clients) {
-    if (client.ent == m_myself)
-      continue;
+bool Bot::IsFriendReachableToPosition(const Vector &origin)
+{
+	TraceResult tr;
+	for (const Clients &client : g_clients)
+	{
+		if (client.ent == m_myself)
+			continue;
 
-    if (client.team != m_team)
-      continue;
+		if (client.team != m_team)
+			continue;
 
-    if (!IsAlive(client.ent))
-      continue;
+		if (!IsAlive(client.ent))
+			continue;
 
-    if (pev->flags & FL_DUCKING && client.ent->v.flags & FL_DUCKING) // diff 2
-    {
-      if ((origin - client.ent->v.origin).GetLengthSquared() > squaredf(64.0f))
-        continue;
-    } else if ((origin -
-                (client.ent->v.origin + client.ent->v.velocity * 0.54f))
-                   .GetLengthSquared() > squaredf(192.0f))
-      continue;
+		if (pev->flags & FL_DUCKING && client.ent->v.flags & FL_DUCKING) // diff 2
+		{
+			if ((origin - client.ent->v.origin).GetLengthSquared() > squaredf(64.0f))
+				continue;
+		}
+		else if ((origin -
+				  (client.ent->v.origin + client.ent->v.velocity * 0.54f))
+					 .GetLengthSquared() > squaredf(192.0f))
+			continue;
 
-    if (pev->waterlevel < 2) {
-      if (client.ent->v.origin.z > (origin.z + 62.0f) ||
-          client.ent->v.origin.z < (origin.z - 100.0f))
-        continue;
-    }
+		if (pev->waterlevel < 2)
+		{
+			if (client.ent->v.origin.z > (origin.z + 62.0f) ||
+				client.ent->v.origin.z < (origin.z - 100.0f))
+				continue;
+		}
 
-    TraceHull(origin, client.ent->v.origin, TraceIgnore::Nothing, head_hull,
-              m_myself, &tr);
+		TraceHull(origin, client.ent->v.origin, TraceIgnore::Nothing, head_hull,
+				  m_myself, &tr);
 
-    // don't take a risk
-    if (tr.fAllSolid)
-      return true;
+		// don't take a risk
+		if (tr.fAllSolid)
+			return true;
 
-    if (tr.fStartSolid)
-      continue;
+		if (tr.fStartSolid)
+			continue;
 
-    if (!FNullEnt(tr.pHit)) {
-      if (!cstrcmp("func_illusionary", STRING(tr.pHit->v.classname)))
-        continue;
+		if (!FNullEnt(tr.pHit))
+		{
+			if (!cstrcmp("func_illusionary", STRING(tr.pHit->v.classname)))
+				continue;
 
-      if (!cstrcmp("func_wall", STRING(tr.pHit->v.classname)))
-        continue;
+			if (!cstrcmp("func_wall", STRING(tr.pHit->v.classname)))
+				continue;
 
-      if (GetTeam(tr.pHit) != m_team) {
-        if (!g_waypoint->MustJump(origin, client.ent->v.origin))
-          return true;
-        else if (tr.flFraction >= 1.0f) {
-          if (tr.fInWater)
-            return true;
-          else
-            continue;
-        }
-      }
-    }
+			if (GetTeam(tr.pHit) != m_team)
+			{
+				if (!g_waypoint->MustJump(origin, client.ent->v.origin))
+					return true;
+				else if (tr.flFraction >= 1.0f)
+				{
+					if (tr.fInWater)
+						return true;
+					else
+						continue;
+				}
+			}
+		}
 
-    if (tr.flFraction >= 1.0f &&
-        (!tr.fInWater || !g_waypoint->MustJump(origin, client.ent->v.origin)))
-      return true;
-  }
+		if (tr.flFraction >= 1.0f &&
+			(!tr.fInWater || !g_waypoint->MustJump(origin, client.ent->v.origin)))
+			return true;
+	}
 
-  return false;
+	return false;
 }
 
-bool Bot::CanIReachToPosition(const Vector &origin) {
-  if (pev->flags & FL_DUCKING) {
-    if ((pev->origin - origin).GetLengthSquared() > squaredf(64.0f))
-      return false;
-  } else if ((pev->origin - origin).GetLengthSquared() > squaredf(192.0f))
-    return false;
+bool Bot::CanIReachToPosition(const Vector &origin)
+{
+	if (pev->flags & FL_DUCKING)
+	{
+		if ((pev->origin - origin).GetLengthSquared() > squaredf(64.0f))
+			return false;
+	}
+	else if ((pev->origin - origin).GetLengthSquared() > squaredf(192.0f))
+		return false;
 
-  if (pev->waterlevel < 2) {
-    if (pev->origin.z > (origin.z + 62.0f) ||
-        pev->origin.z < (origin.z - 100.0f))
-      return false;
-  }
+	if (pev->waterlevel < 2)
+	{
+		if (pev->origin.z > (origin.z + 62.0f) ||
+			pev->origin.z < (origin.z - 100.0f))
+			return false;
+	}
 
-  TraceResult tr;
-  TraceHull(pev->origin, origin, TraceIgnore::Nothing, head_hull, m_myself,
-            &tr);
+	TraceResult tr;
+	TraceHull(pev->origin, origin, TraceIgnore::Nothing, head_hull, m_myself,
+			  &tr);
 
-  if (tr.fAllSolid)
-    return false;
+	if (tr.fAllSolid)
+		return false;
 
-  if (tr.fStartSolid)
-    return false;
+	if (tr.fStartSolid)
+		return false;
 
-  if (!FNullEnt(tr.pHit)) {
-    if (!cstrcmp("func_illusionary", STRING(tr.pHit->v.classname)))
-      return false;
+	if (!FNullEnt(tr.pHit))
+	{
+		if (!cstrcmp("func_illusionary", STRING(tr.pHit->v.classname)))
+			return false;
 
-    if (!cstrcmp("func_wall", STRING(tr.pHit->v.classname)))
-      return false;
+		if (!cstrcmp("func_wall", STRING(tr.pHit->v.classname)))
+			return false;
 
-    if (GetTeam(tr.pHit) != m_team) {
-      if (!g_waypoint->MustJump(pev->origin, origin))
-        return true;
-      else if (tr.flFraction >= 1.0f) {
-        if (tr.fInWater)
-          return true;
-        else
-          return false;
-      }
-    }
-  }
+		if (GetTeam(tr.pHit) != m_team)
+		{
+			if (!g_waypoint->MustJump(pev->origin, origin))
+				return true;
+			else if (tr.flFraction >= 1.0f)
+			{
+				if (tr.fInWater)
+					return true;
+				else
+					return false;
+			}
+		}
+	}
 
-  if (tr.flFraction >= 1.0f &&
-      (!tr.fInWater || !g_waypoint->MustJump(pev->origin, origin)))
-    return true;
+	if (tr.flFraction >= 1.0f &&
+		(!tr.fInWater || !g_waypoint->MustJump(pev->origin, origin)))
+		return true;
 
-  return false;
+	return false;
 }
 
-bool Bot::IsEnemyInvincible(edict_t *entity) {
-  if (!ebot_check_enemy_invincibility.GetBool() || FNullEnt(entity))
-    return false;
+bool Bot::IsEnemyInvincible(edict_t *entity)
+{
+	if (!ebot_check_enemy_invincibility.GetBool() || FNullEnt(entity))
+		return false;
 
-  const entvars_t &v = entity->v;
-  if (v.solid < SOLID_BBOX)
-    return true;
+	const entvars_t &v = entity->v;
+	if (v.solid < SOLID_BBOX)
+		return true;
 
-  if (v.flags & FL_GODMODE)
-    return true;
+	if (v.flags & FL_GODMODE)
+		return true;
 
-  if (v.takedamage == DAMAGE_NO)
-    return true;
+	if (v.takedamage == DAMAGE_NO)
+		return true;
 
-  return false;
+	return false;
 }
 
-bool Bot::IsEnemyHidden(edict_t *entity) {
-  if (!ebot_check_enemy_rendering.GetBool() || FNullEnt(entity))
-    return false;
+bool Bot::IsEnemyHidden(edict_t *entity)
+{
+	if (!ebot_check_enemy_rendering.GetBool() || FNullEnt(entity))
+		return false;
 
-  const entvars_t &v = entity->v;
-  const bool enemyHasGun =
-      (v.weapons & WeaponBits_Primary) || (v.weapons & WeaponBits_Secondary);
-  const bool enemyGunfire =
-      (v.buttons & IN_ATTACK) || (v.oldbuttons & IN_ATTACK);
+	const entvars_t &v = entity->v;
+	const bool enemyHasGun =
+		(v.weapons & WeaponBits_Primary) || (v.weapons & WeaponBits_Secondary);
+	const bool enemyGunfire =
+		(v.buttons & IN_ATTACK) || (v.oldbuttons & IN_ATTACK);
 
-  if ((v.renderfx == kRenderFxExplode || (v.effects & EF_NODRAW)) &&
-      (!enemyGunfire || !enemyHasGun))
-    return true;
+	if ((v.renderfx == kRenderFxExplode || (v.effects & EF_NODRAW)) &&
+		(!enemyGunfire || !enemyHasGun))
+		return true;
 
-  if ((v.renderfx == kRenderFxExplode || (v.effects & EF_NODRAW)) &&
-      enemyGunfire && enemyHasGun)
-    return false;
+	if ((v.renderfx == kRenderFxExplode || (v.effects & EF_NODRAW)) &&
+		enemyGunfire && enemyHasGun)
+		return false;
 
-  if (v.renderfx != kRenderFxHologram && v.renderfx != kRenderFxExplode &&
-      v.rendermode != kRenderNormal) {
-    if (v.renderfx == kRenderFxGlowShell) {
-      if (v.renderamt <= 20.0f && v.rendercolor.x <= 20.0f &&
-          v.rendercolor.y <= 20.0f && v.rendercolor.z <= 20.0f) {
-        if (!enemyGunfire || !enemyHasGun)
-          return true;
-        return false;
-      } else if (!enemyGunfire && v.renderamt <= 60.0f &&
-                 v.rendercolor.x <= 60.f && v.rendercolor.y <= 60.0f &&
-                 v.rendercolor.z <= 60.0f)
-        return true;
-    } else if (v.renderamt <= 20.0f) {
-      if (!enemyGunfire || !enemyHasGun)
-        return true;
-      return false;
-    } else if (!enemyGunfire && v.renderamt <= 60.0f)
-      return true;
-  }
+	if (v.renderfx != kRenderFxHologram && v.renderfx != kRenderFxExplode &&
+		v.rendermode != kRenderNormal)
+	{
+		if (v.renderfx == kRenderFxGlowShell)
+		{
+			if (v.renderamt <= 20.0f && v.rendercolor.x <= 20.0f &&
+				v.rendercolor.y <= 20.0f && v.rendercolor.z <= 20.0f)
+			{
+				if (!enemyGunfire || !enemyHasGun)
+					return true;
+				return false;
+			}
+			else if (!enemyGunfire && v.renderamt <= 60.0f &&
+					 v.rendercolor.x <= 60.f && v.rendercolor.y <= 60.0f &&
+					 v.rendercolor.z <= 60.0f)
+				return true;
+		}
+		else if (v.renderamt <= 20.0f)
+		{
+			if (!enemyGunfire || !enemyHasGun)
+				return true;
+			return false;
+		}
+		else if (!enemyGunfire && v.renderamt <= 60.0f)
+			return true;
+	}
 
-  return false;
+	return false;
 }
 
-bool Bot::IsLadderJumpNoInputActive(const float time) {
-  constexpr float ladderJumpMinLockDuration = 0.3f;
-  const bool hasLadderJumpLock =
-      m_ladderJumpNoInputTime > 0.0f || m_ladderJumpRetryDeadline > 0.0f ||
-      m_waitForLanding;
-  if (IsOnLadder() && m_jumpTime > 0.0f &&
-      m_jumpTime + ladderJumpMinLockDuration <= time && hasLadderJumpLock) {
-    m_ladderJumpNoInputStartTime = 0.0f;
-    m_ladderJumpNoInputTime = 0.0f;
-    m_ladderJumpRetryDeadline = 0.0f;
-    m_ladderJumpRetrySource = -1;
-    m_ladderJumpRetryTarget = -1;
-    m_ladderJumpInitialPressUsed = false;
-    m_ladderGroundStartTime = 0.0f;
-    m_waitForLanding = false;
-    m_jumpReady = false;
-    m_doubleJumpPending = false;
-    m_doubleJumpTime = 0.0f;
-    m_waterJumpHoldEndTime = 0.0f;
-    return false;
-  }
+bool Bot::IsLadderJumpNoInputActive(const float time)
+{
+	constexpr float ladderJumpMinLockDuration = 0.3f;
+	const bool hasLadderJumpLock =
+		m_ladderJumpNoInputTime > 0.0f || m_ladderJumpRetryDeadline > 0.0f ||
+		m_waitForLanding;
+	if (IsOnLadder() && m_jumpTime > 0.0f &&
+		m_jumpTime + ladderJumpMinLockDuration <= time && hasLadderJumpLock)
+	{
+		m_ladderJumpNoInputStartTime = 0.0f;
+		m_ladderJumpNoInputTime = 0.0f;
+		m_ladderJumpRetryDeadline = 0.0f;
+		m_ladderJumpRetrySource = -1;
+		m_ladderJumpRetryTarget = -1;
+		m_ladderJumpInitialPressUsed = false;
+		m_ladderGroundStartTime = 0.0f;
+		m_waitForLanding = false;
+		m_jumpReady = false;
+		m_doubleJumpPending = false;
+		m_doubleJumpTime = 0.0f;
+		m_waterJumpHoldEndTime = 0.0f;
+		return false;
+	}
 
-  if (m_ladderJumpNoInputTime <= 0.0f)
-    return false;
+	if (m_ladderJumpNoInputTime <= 0.0f)
+		return false;
 
-  if (m_ladderJumpNoInputTime <= time) {
-    m_ladderJumpNoInputStartTime = 0.0f;
-    m_ladderJumpNoInputTime = 0.0f;
-    return false;
-  }
+	if (m_ladderJumpNoInputTime <= time)
+	{
+		m_ladderJumpNoInputStartTime = 0.0f;
+		m_ladderJumpNoInputTime = 0.0f;
+		return false;
+	}
 
-  return m_ladderJumpNoInputStartTime > 0.0f &&
-         m_ladderJumpNoInputStartTime <= time;
+	return m_ladderJumpNoInputStartTime > 0.0f &&
+		   m_ladderJumpNoInputStartTime <= time;
 }
 
-void Bot::UpdateHumanParachuteUse(const float time) {
-  constexpr float parachuteCheckDelay = 0.6f;
-  constexpr float parachuteFallVelocity = 500.0f;
-  constexpr float parachuteTraceDepth = 4096.0f;
+void Bot::UpdateHumanParachuteUse(const float time)
+{
+	constexpr float parachuteCheckDelay = 0.6f;
+	constexpr float parachuteFallVelocity = 500.0f;
+	constexpr float parachuteTraceDepth = 4096.0f;
 
-  if (m_isZombieBot || !m_isAlive || !ebot_human_use_parachute.GetBool()) {
-    m_airborneStartTime = 0.0f;
-    m_humanParachuteActive = false;
-    return;
-  }
+	if (m_isZombieBot || !m_isAlive || !ebot_human_use_parachute.GetBool())
+	{
+		m_airborneStartTime = 0.0f;
+		m_humanParachuteActive = false;
+		return;
+	}
 
-  const bool inAir =
-      !IsOnFloor() && !IsOnLadder() && pev->waterlevel <= 0;
-  if (!inAir) {
-    m_airborneStartTime = 0.0f;
-    m_humanParachuteActive = false;
-    return;
-  }
+	const bool inAir =
+		!IsOnFloor() && !IsOnLadder() && pev->waterlevel <= 0;
+	if (!inAir)
+	{
+		m_airborneStartTime = 0.0f;
+		m_humanParachuteActive = false;
+		return;
+	}
 
-  if (m_humanParachuteActive) {
-    m_buttons |= IN_USE;
-    return;
-  }
+	if (m_humanParachuteActive)
+	{
+		m_buttons |= IN_USE;
+		return;
+	}
 
-  if (m_airborneStartTime <= 0.0f)
-    m_airborneStartTime = time;
-  else if (time - m_airborneStartTime > parachuteCheckDelay) {
-    const Vector traceEnd =
-        pev->origin - Vector(0.0f, 0.0f, parachuteTraceDepth);
-    TraceResult tr;
-    TraceLine(pev->origin, traceEnd, TraceIgnore::Monsters, m_myself, &tr);
+	if (m_airborneStartTime <= 0.0f)
+		m_airborneStartTime = time;
+	else if (time - m_airborneStartTime > parachuteCheckDelay)
+	{
+		const Vector traceEnd =
+			pev->origin - Vector(0.0f, 0.0f, parachuteTraceDepth);
+		TraceResult tr;
+		TraceLine(pev->origin, traceEnd, TraceIgnore::Monsters, m_myself, &tr);
 
-    if (IsWaterBelowTrace(pev->origin, tr.vecEndPos, tr))
-      return;
+		if (IsWaterBelowTrace(pev->origin, tr.vecEndPos, tr))
+			return;
 
-    if (pev->flFallVelocity <= parachuteFallVelocity)
-      return;
+		if (pev->flFallVelocity <= parachuteFallVelocity)
+			return;
 
-    m_humanParachuteActive = true;
-    m_buttons |= IN_USE;
-  }
+		m_humanParachuteActive = true;
+		m_buttons |= IN_USE;
+	}
 }
 
-void Bot::BaseUpdate(void) {
-  if (!pev)
-    return;
+void Bot::BaseUpdate(void)
+{
+	BotPerf::Scope perfScope(BotPerf::Metric::BaseUpdate, this, 1);
+	if (!pev)
+		return;
 
-  if (FNullEnt(m_myself)) {
-    m_myself = GetEntity();
-    return;
-  }
+	if (FNullEnt(m_myself))
+	{
+		m_myself = GetEntity();
+		return;
+	}
 
-  const bool wasAlive = m_isAlive;
-  m_isAlive = IsAlive(m_myself);
-  if (!wasAlive && m_isAlive)
-  {
-      BotSpawned();
-      return;
-  }
+	const bool wasAlive = m_isAlive;
+	m_isAlive = IsAlive(m_myself);
+	if (!wasAlive && m_isAlive)
+	{
+		BotSpawned();
+		return;
+	}
 
-  const float tempTimer = engine->GetTime();
+	const float tempTimer = engine->GetTime();
 
-  if (m_baseUpdate < tempTimer) { //update every 0.1s
-    // avoid frame drops
-    m_frameInterval = tempTimer - m_frameDelay;
-    m_frameDelay = tempTimer;
-    m_baseUpdate = tempTimer + 0.1f;
+	if (m_baseUpdate < tempTimer)
+	{ // update every 0.1s
+		// avoid frame drops
+		m_frameInterval = tempTimer - m_frameDelay;
+		m_frameDelay = tempTimer;
+		m_baseUpdate = tempTimer + 0.1f;
 
-    if (m_frameInterval < 0.0001f)
-      return;
+		if (m_frameInterval < 0.0001f)
+			return;
 
-    pev->buttons = m_buttons;
-    m_oldButtons = m_buttons;
-    m_impulse = 0;
-    m_buttons = 0;
-    m_updateLooking = false;
-    const bool ladderJumpNoInputActive =
-        IsLadderJumpNoInputActive(tempTimer);
+		pev->buttons = m_buttons;
+		m_oldButtons = m_buttons;
+		m_impulse = 0;
+		m_buttons = 0;
+		m_updateLooking = false;
+		const bool ladderJumpNoInputActive =
+			IsLadderJumpNoInputActive(tempTimer);
 
-    // if the bot hasn't selected stuff to start the game yet, go do that...
-    if (m_notStarted)
-      StartGame();
-    else {
-      if (m_isAlive) {
-        const bool stopThisBot =
-            ebot_stopbots.GetBool() ||
-            (m_isZombieBot && ebot_stopzombiebots.GetBool());
-        if (ladderJumpNoInputActive) {
-          pev->buttons = 0;
-          m_oldButtons = 0;
-          m_moveSpeed = 0.0f;
-          m_strafeSpeed = 0.0f;
-          m_lookYawVel = 0.0f;
-          m_lookPitchVel = 0.0f;
-          ResetCollideState();
-        } else if (!stopThisBot) {
-          DebugModeMsg();
-          m_moveSpeed = 0.0f;
-          m_strafeSpeed = 0.0f;
-          UpdateProcess();
-          MoveAction();
-          HandleZombieBoost();
-          UpdateHumanParachuteUse(tempTimer);
-        } else {
-          m_moveSpeed = 0.0f;
-          m_strafeSpeed = 0.0f;
-          ResetStuck();
-        }
-      }
+		// if the bot hasn't selected stuff to start the game yet, go do that...
+		if (m_notStarted)
+			StartGame();
+		else
+		{
+			if (m_isAlive)
+			{
+				const bool stopThisBot =
+					ebot_stopbots.GetBool() ||
+					(m_isZombieBot && ebot_stopzombiebots.GetBool());
+				if (ladderJumpNoInputActive)
+				{
+					pev->buttons = 0;
+					m_oldButtons = 0;
+					m_moveSpeed = 0.0f;
+					m_strafeSpeed = 0.0f;
+					m_lookYawVel = 0.0f;
+					m_lookPitchVel = 0.0f;
+					ResetCollideState();
+				}
+				else if (!stopThisBot)
+				{
+					DebugModeMsg();
+					m_moveSpeed = 0.0f;
+					m_strafeSpeed = 0.0f;
+					UpdateProcess();
+					MoveAction();
+					HandleZombieBoost();
+					UpdateHumanParachuteUse(tempTimer);
+				}
+				else
+				{
+					m_moveSpeed = 0.0f;
+					m_strafeSpeed = 0.0f;
+					ResetStuck();
+				}
+			}
 
-      if (m_slowThinkTimer > tempTimer)
-        m_isSlowThink = false;
-      else {
-        m_isSlowThink = true;
-        
-        CheckSlowThink();
+			if (m_slowThinkTimer > tempTimer)
+				m_isSlowThink = false;
+			else
+			{
+				m_isSlowThink = true;
 
-        float slowThinkMin = 0.9f;
-        float slowThinkMax = 1.1f;
+				CheckSlowThink();
 
-        if (!m_isZombieBot && m_hasEnemiesNear) {
-          const bool hasValidEnemy =
-              !FNullEnt(m_nearestEnemy) && IsAlive(m_nearestEnemy) &&
-              GetCachedPlayerTeam(m_nearestEnemy) != m_team;
-          const bool boostSlowThink =
-              hasValidEnemy &&
-              (pev->origin - m_nearestEnemy->v.origin).GetLengthSquared2D() <=
-                  squaredf(400.0f);
+				float slowThinkMin = 0.9f;
+				float slowThinkMax = 1.1f;
 
-          if (boostSlowThink) {
-            slowThinkMin = 0.30f;
-            slowThinkMax = 0.35f;
-          }
-        }
+				if (!m_isZombieBot && m_hasEnemiesNear)
+				{
+					const bool hasValidEnemy =
+						!FNullEnt(m_nearestEnemy) && IsAlive(m_nearestEnemy) &&
+						GetCachedPlayerTeam(m_nearestEnemy) != m_team;
+					const bool boostSlowThink =
+						hasValidEnemy &&
+						(pev->origin - m_nearestEnemy->v.origin).GetLengthSquared2D() <=
+							squaredf(400.0f);
 
-        m_slowThinkTimer = tempTimer + crandomfloat(slowThinkMin, slowThinkMax);
-      }
-    }
-  } else {
-    m_pathInterval = cminf(tempTimer - m_aimInterval, 0.05f);
-    m_aimInterval = tempTimer;
+					if (boostSlowThink)
+					{
+						slowThinkMin = 0.30f;
+						slowThinkMax = 0.35f;
+					}
+				}
 
-    if (m_pathInterval < 0.0001f)
-      return;
+				m_slowThinkTimer = tempTimer + crandomfloat(slowThinkMin, slowThinkMax);
+			}
+		}
+	}
+	else
+	{
+		m_pathInterval = cminf(tempTimer - m_aimInterval, 0.05f);
+		m_aimInterval = tempTimer;
 
-    if (pev->flags && pev->flags & FL_FROZEN) {
-      m_msecVal = 0;
-      pev->buttons = 0;
-      pev->impulse = 0;
-      m_moveSpeed = 0.0f;
-      m_strafeSpeed = 0.0f;
-    } else {
-      m_msecVal = static_cast<uint8_t>((tempTimer - m_msecInterval) * 1000.0f);
-      if (m_msecVal > static_cast<uint8_t>(255))
-        m_msecVal = static_cast<uint8_t>(255);
+		if (m_pathInterval < 0.0001f)
+			return;
 
-      const bool ladderJumpNoInputActive =
-          IsLadderJumpNoInputActive(tempTimer);
+		if (pev->flags && pev->flags & FL_FROZEN)
+		{
+			m_msecVal = 0;
+			pev->buttons = 0;
+			pev->impulse = 0;
+			m_moveSpeed = 0.0f;
+			m_strafeSpeed = 0.0f;
+		}
+		else
+		{
+			// Clamp before narrowing: an 8-bit value can never be greater than 255.
+			m_msecVal = static_cast<uint8_t>(cclampf(
+				(tempTimer - m_msecInterval) * 1000.0f, 0.0f, 255.0f));
 
-      if (ladderJumpNoInputActive) {
-        m_buttons = 0;
-        m_impulse = 0;
-        pev->buttons = 0;
-        pev->impulse = 0;
-        m_moveSpeed = 0.0f;
-        m_strafeSpeed = 0.0f;
-        m_updateLooking = false;
-        m_lookYawVel = 0.0f;
-        m_lookPitchVel = 0.0f;
-        m_msecInterval = tempTimer;
-        RunBotPlayerMove(m_myself, pev->v_angle, 0.0f, 0.0f, 0.0f, 0, 0,
-                         m_msecVal);
-        return;
-      }
+			const bool ladderJumpNoInputActive =
+				IsLadderJumpNoInputActive(tempTimer);
 
-      pev->buttons = static_cast<int>(m_buttons);
-      pev->impulse = static_cast<int>(m_impulse);
+			if (ladderJumpNoInputActive)
+			{
+				m_buttons = 0;
+				m_impulse = 0;
+				pev->buttons = 0;
+				pev->impulse = 0;
+				m_moveSpeed = 0.0f;
+				m_strafeSpeed = 0.0f;
+				m_updateLooking = false;
+				m_lookYawVel = 0.0f;
+				m_lookPitchVel = 0.0f;
+				m_msecInterval = tempTimer;
+				RunBotPlayerMove(m_myself, pev->v_angle, 0.0f, 0.0f, 0.0f, 0, 0,
+								 m_msecVal);
+				return;
+			}
 
-      m_msecInterval = tempTimer;
+			pev->buttons = static_cast<int>(m_buttons);
+			pev->impulse = static_cast<int>(m_impulse);
 
-      if (m_zombieBoostDuckUntil > tempTimer) {
-        m_buttons = IN_DUCK;
-        m_moveSpeed = 0.0f;
-        m_strafeSpeed = 0.0f;
-      } else if (ShouldHoldHumanCampForGrenadeThrow()) {
-        HoldHumanCampForGrenadeThrow();
-      } else if (m_navNode.CanFollowPath() && CheckWaypoint()) {
-        m_strafeSpeed = 0.0f;
-        m_moveSpeed = pev->maxspeed;
-        DoWaypointNav();
-        Vector directionOld;
-        if (IsOnLadder() || IsInWater())
-          directionOld = ((m_destOrigin + pev->velocity * -m_pathInterval) -
-                          (pev->origin + pev->velocity * m_pathInterval))
-                             .Normalize();
-        else
-          directionOld = ((m_destOrigin + pev->velocity * -m_pathInterval) -
-                          (pev->origin + pev->velocity * m_pathInterval))
-                             .Normalize2D();
+			m_msecInterval = tempTimer;
 
-        if (directionOld.GetLengthSquared() > 0.0001f) {
-          m_moveAngles = directionOld.ToAngles();
-          m_moveAngles.x = -m_moveAngles.x; // invert for engine
-          m_moveAngles.ClampAngles();
-        }
-        CheckStuck(directionOld, m_pathInterval);
-      }
-    }
+			if (m_zombieBoostDuckUntil > tempTimer)
+			{
+				m_buttons = IN_DUCK;
+				m_moveSpeed = 0.0f;
+				m_strafeSpeed = 0.0f;
+			}
+			else if (ShouldHoldHumanCampForGrenadeThrow())
+			{
+				HoldHumanCampForGrenadeThrow();
+			}
+			else if (m_navNode.CanFollowPath() && CheckWaypoint())
+			{
+				m_strafeSpeed = 0.0f;
+				m_moveSpeed = pev->maxspeed;
+				DoWaypointNav();
+				Vector directionOld;
+				if (IsOnLadder() || IsInWater())
+					directionOld = ((m_destOrigin + pev->velocity * -m_pathInterval) -
+									(pev->origin + pev->velocity * m_pathInterval))
+									   .Normalize();
+				else
+					directionOld = ((m_destOrigin + pev->velocity * -m_pathInterval) -
+									(pev->origin + pev->velocity * m_pathInterval))
+									   .Normalize2D();
 
-    if (m_updateLooking) {
-      if (!m_lookVelocity.IsNull()) {
-        m_lookAt.x += m_lookVelocity.x * m_pathInterval;
-        m_lookAt.y += m_lookVelocity.y * m_pathInterval;
-        m_lookAt.z += m_lookVelocity.z * m_pathInterval;
-      }
+				if (directionOld.GetLengthSquared() > 0.0001f)
+				{
+					m_moveAngles = directionOld.ToAngles();
+					m_moveAngles.x = -m_moveAngles.x; // invert for engine
+					m_moveAngles.ClampAngles();
+				}
+				CheckStuck(directionOld, m_pathInterval);
+			}
+		}
 
-      const float lockn = 0.128f / m_pathInterval;
-      if (m_hasEnemiesNear) {
-        m_updateY = true;
-        m_updateP = true;
-      } else if (!m_updateY && !m_updateP) {
-        if (m_lastAt != m_lookAt) {
-          m_updateY = true;
-          m_updateP = true;
-          m_lastAt = m_lookAt;
-        } else {
-          if (IsInViewCone(m_lookAt)) {
-            RunBotPlayerMove(m_myself, m_moveAngles, m_moveSpeed,
-                             m_strafeSpeed, 0.0f, m_buttons, m_impulse,
-                             m_msecVal);
-            return;
-          } else {
-            m_updateY = true;
-            m_updateP = true;
-          }
-        }
-      }
+		if (m_updateLooking)
+		{
+			if (!m_lookVelocity.IsNull())
+			{
+				m_lookAt.x += m_lookVelocity.x * m_pathInterval;
+				m_lookAt.y += m_lookVelocity.y * m_pathInterval;
+				m_lookAt.z += m_lookVelocity.z * m_pathInterval;
+			}
 
-      // adjust all body and view angles to face an absolute vector
-      Vector direction =
-          (m_lookAt - EyePosition()).ToAngles() + pev->punchangle;
-      direction.x = -direction.x; // invert for engine
+			const float lockn = 0.128f / m_pathInterval;
+			if (m_hasEnemiesNear)
+			{
+				m_updateY = true;
+				m_updateP = true;
+			}
+			else if (!m_updateY && !m_updateP)
+			{
+				if (m_lastAt != m_lookAt)
+				{
+					m_updateY = true;
+					m_updateP = true;
+					m_lastAt = m_lookAt;
+				}
+				else
+				{
+					if (IsInViewCone(m_lookAt))
+					{
+						RunBotPlayerMove(m_myself, m_moveAngles, m_moveSpeed,
+										 m_strafeSpeed, 0.0f, m_buttons, m_impulse,
+										 m_msecVal);
+						return;
+					}
+					else
+					{
+						m_updateY = true;
+						m_updateP = true;
+					}
+				}
+			}
 
-      if (m_updateY) {
-        const float angleDiffYaw = AngleNormalize(direction.y - pev->v_angle.y);
-        if (cabsf(angleDiffYaw) < lockn) {
-          m_lookYawVel = 0.0f;
-          pev->v_angle.y = AngleNormalize(direction.y);
-          m_updateY = false;
-        } else {
-          const float fskill = static_cast<float>(m_skill);
-          const float accelerate = fskill * 60.0f;
-          m_lookYawVel +=
-              m_pathInterval * cclampf((fskill * 6.0f * angleDiffYaw) -
-                                           (fskill * 0.6f * m_lookYawVel),
-                                       -accelerate, accelerate);
-          pev->v_angle.y += m_pathInterval * m_lookYawVel;
-        }
-      }
+			// adjust all body and view angles to face an absolute vector
+			Vector direction =
+				(m_lookAt - EyePosition()).ToAngles() + pev->punchangle;
+			direction.x = -direction.x; // invert for engine
 
-      if (m_updateP) {
-        const float angleDiffPitch =
-            AngleNormalize(direction.x - pev->v_angle.x);
-        if (cabsf(angleDiffPitch) < lockn) {
-          m_lookPitchVel = 0.0f;
-          pev->v_angle.x = AngleNormalize(direction.x);
-          m_updateP = false;
-        } else {
-          const float fskill = static_cast<float>(m_skill);
-          const float accelerate = fskill * 60.0f;
-          m_lookPitchVel +=
-              m_pathInterval * cclampf(fskill * 12.0f * angleDiffPitch -
-                                           (fskill * 1.2f * m_lookPitchVel),
-                                       -accelerate, accelerate);
-          pev->v_angle.x += m_pathInterval * m_lookPitchVel;
-        }
-      }
+			if (m_updateY)
+			{
+				const float angleDiffYaw = AngleNormalize(direction.y - pev->v_angle.y);
+				if (cabsf(angleDiffYaw) < lockn)
+				{
+					m_lookYawVel = 0.0f;
+					pev->v_angle.y = AngleNormalize(direction.y);
+					m_updateY = false;
+				}
+				else
+				{
+					const float fskill = static_cast<float>(m_skill);
+					const float accelerate = fskill * 60.0f;
+					m_lookYawVel +=
+						m_pathInterval * cclampf((fskill * 6.0f * angleDiffYaw) -
+													 (fskill * 0.6f * m_lookYawVel),
+												 -accelerate, accelerate);
+					pev->v_angle.y += m_pathInterval * m_lookYawVel;
+				}
+			}
 
-      // set the body angles to point the gun correctly
-      pev->v_angle.ClampAngles();
-      pev->angles.x = -pev->v_angle.x * 0.33333333333f;
-      pev->angles.y = pev->v_angle.y;
-      pev->angles.ClampAngles();
-    }
+			if (m_updateP)
+			{
+				const float angleDiffPitch =
+					AngleNormalize(direction.x - pev->v_angle.x);
+				if (cabsf(angleDiffPitch) < lockn)
+				{
+					m_lookPitchVel = 0.0f;
+					pev->v_angle.x = AngleNormalize(direction.x);
+					m_updateP = false;
+				}
+				else
+				{
+					const float fskill = static_cast<float>(m_skill);
+					const float accelerate = fskill * 60.0f;
+					m_lookPitchVel +=
+						m_pathInterval * cclampf(fskill * 12.0f * angleDiffPitch -
+													 (fskill * 1.2f * m_lookPitchVel),
+												 -accelerate, accelerate);
+					pev->v_angle.x += m_pathInterval * m_lookPitchVel;
+				}
+			}
 
-    RunBotPlayerMove(m_myself, m_moveAngles, m_moveSpeed, m_strafeSpeed, 0.0f,
-                     m_buttons, m_impulse, m_msecVal);
-  }
+			// set the body angles to point the gun correctly
+			pev->v_angle.ClampAngles();
+			pev->angles.x = -pev->v_angle.x * 0.33333333333f;
+			pev->angles.y = pev->v_angle.y;
+			pev->angles.ClampAngles();
+		}
+
+		RunBotPlayerMove(m_myself, m_moveAngles, m_moveSpeed, m_strafeSpeed, 0.0f,
+						 m_buttons, m_impulse, m_msecVal);
+	}
 }
 
-inline int GetMaxClip(const int &id) {
-  switch (id) {
-  case Weapon::M249:
-    return 90;
-  case Weapon::P90:
-    return 45;
-  case Weapon::Galil:
-    return 32;
-  case Weapon::Ump45:
-  case Weapon::Famas:
-    return 23;
-  case Weapon::Glock18:
-  case Weapon::FiveSeven:
-  case Weapon::G3SG1:
-    return 19;
-  case Weapon::P228:
-    return 12;
-  case Weapon::Usp:
-    return 11;
-  case Weapon::Awp:
-  case Weapon::Scout:
-    return 9;
-  case Weapon::M3:
-    return 7;
-  case Weapon::Deagle:
-  case Weapon::Xm1014:
-    return 6;
-  default:
-    return 27;
-  }
+inline int GetMaxClip(const int &id)
+{
+	switch (id)
+	{
+	case Weapon::M249:
+		return 90;
+	case Weapon::P90:
+		return 45;
+	case Weapon::Galil:
+		return 32;
+	case Weapon::Ump45:
+	case Weapon::Famas:
+		return 23;
+	case Weapon::Glock18:
+	case Weapon::FiveSeven:
+	case Weapon::G3SG1:
+		return 19;
+	case Weapon::P228:
+		return 12;
+	case Weapon::Usp:
+		return 11;
+	case Weapon::Awp:
+	case Weapon::Scout:
+		return 9;
+	case Weapon::M3:
+		return 7;
+	case Weapon::Deagle:
+	case Weapon::Xm1014:
+		return 6;
+	default:
+		return 27;
+	}
 
-  return 27;
+	return 27;
 }
 
 /// <summary>
@@ -1164,1336 +1313,1476 @@ inline int GetMaxClip(const int &id) {
 /// during pathfinding; zombie bots can use it when a teammate is close enough
 /// to benefit from the boost.
 /// </summary>
-bool Bot::HandleZombieBoost(void) {
-
-  if (!m_isZombieBot)
-    return false;
-
-   // Only WAYPOINT_DJUMP source waypoints can start this special boost duck.
-   if (!(m_waypoint.flags & WAYPOINT_DJUMP)) 
-       return false;
-
-  // Respect duck boost team configuration before changing movement or cache state.
-  if (!SemiclipDuckBoostAllowedForTeam(m_team)) {
-        return false;
-  }
-
-  const float time = engine->GetTime();
-  const int playerIndex = FNullEnt(m_myself) ? 0 : ENTINDEX(m_myself);
-
-  // Once started, keep the bot stationary and ducking for the whole boost window.
-  if (m_zombieBoostDuckUntil > time) {
-    m_buttons = IN_DUCK;
-    m_moveSpeed = 0.0f;
-    m_strafeSpeed = 0.0f;
-    return true;
-  }
-
-  constexpr float boostSourceRadius = 48.0f;
-  const bool nearBoostSource3D =
-      (pev->origin - m_waypoint.origin).GetLengthSquared() <
-      squaredf(boostSourceRadius);
-  const bool nearBoostSource2D =
-      (pev->origin - m_waypoint.origin).GetLengthSquared2D() <
-      squaredf(boostSourceRadius);
-
-  if (!g_waypoint || !m_navNode.HasNext())
-    return false;
-
-  const Path* const boostTargetPath = g_waypoint->GetPath(m_navNode.Next());
-  constexpr float minBoostTargetHeight = 48.0f;
-  if (!boostTargetPath ||
-      boostTargetPath->origin.z <= pev->origin.z + minBoostTargetHeight)
-    return false;
-
-  // Same-level ducking teammate means this bot can use that boost. A lower
-  // ducking teammate can be chained only when another free teammate is nearby.
-  bool hasNearbyTeammate = false;
-  bool hasSameLevelDuckingTeammate = false;
-  bool hasLowerDuckingTeammate = false;
-  bool hasNonDuckingTeammate = false;
-  constexpr float sameLevelDuckBoostZTolerance = 24.0f;
-  constexpr float stackedDuckBoostMinZDelta = 24.0f;
-  for (const auto &client : g_clients) {
-    if (!(client.flags & CFLAG_USED) || !(client.flags & CFLAG_ALIVE) ||
-        FNullEnt(client.ent) || client.ent == m_myself)
-      continue;
-
-    if (client.team != m_team)
-      continue;
-
-    if ((client.ent->v.origin - m_waypoint.origin).GetLengthSquared() >
-        squaredf(72.0f))
-      continue;
-
-    hasNearbyTeammate = true;
-    const int teammatePlayerIndex = ENTINDEX(client.ent);
-    const bool teammateDucking =
-        teammatePlayerIndex > 0 && teammatePlayerIndex <= g_maxClients &&
-        teammatePlayerIndex < 33 && g_playerDucking[teammatePlayerIndex];
-
-    if (!teammateDucking) {
-      hasNonDuckingTeammate = true;
-      continue;
-    }
-
-    const float teammateZDelta = pev->origin.z - client.ent->v.origin.z;
-    if (cabsf(teammateZDelta) <= sameLevelDuckBoostZTolerance) {
-      hasSameLevelDuckingTeammate = true;
-      break;
-    }
-
-    if (teammateZDelta >= stackedDuckBoostMinZDelta &&
-        (pev->groundentity == client.ent || nearBoostSource2D))
-      hasLowerDuckingTeammate = true;
-  }
-
-  if (!hasNearbyTeammate)
-    return false;
-
-  if (hasSameLevelDuckingTeammate)
-    return true;
-
-  const bool canStartRegularBoost =
-      IsOnFloor() && nearBoostSource3D && !hasLowerDuckingTeammate;
-  const bool canStartStackedBoost =
-      IsOnFloor() && nearBoostSource2D && hasLowerDuckingTeammate &&
-      hasNonDuckingTeammate;
-  if (!canStartRegularBoost && !canStartStackedBoost)
-    return false;
-
-  // This bot becomes the booster only if there is enough standing room above it.
-  if (m_zombieBoostDuckUntil <= time) {
-    if (!HasStandingPlayerSpaceAboveDuckBoost(m_myself)) {
-      ResetPlayerDuckingState(playerIndex);
-      return false;
-    }
-
-    m_zombieBoostDuckUntil = time + 10.0f;
-    m_duckTime = m_zombieBoostDuckUntil;
-    if (SemiclipHooksEnabled()) {
-      // Semiclip uses this cache to render the booster and keep boost pairs solid.
-      g_playerDucking[playerIndex] = true; // immediately activate semiclip boost
-      g_playerDuckingFrom[playerIndex] = time - 1.0f;
-    }
-
-    if (ebot_debug.GetBool()) {
-      ServerPrint("%s zombie boost: holding duck for 10.0s (wpt %d)",
-                  GetEntityName(m_myself), m_currentWaypointIndex);
-    }
-  }
-
-  // Override regular navigation while this bot is acting as the boost platform.
-  m_buttons = IN_DUCK;
-  m_moveSpeed = 0.0f;
-  m_strafeSpeed = 0.0f;
-  return true;
-}
-
-static void CheckNearbyHumanBreakableToWaypoint(Bot* bot, const float time)
+bool Bot::HandleZombieBoost(void)
 {
-  if (!bot || !bot->m_isAlive || bot->m_isZombieBot || !bot->pev ||
-      FNullEnt(bot->m_myself) || !g_waypoint)
-    return;
+	BotPerf::Scope perfScope(BotPerf::Metric::HandleZombieBoost, this, 1);
 
-  if (bot->GetCurrentState() != Process::Default &&
-      bot->GetCurrentState() != Process::Pause)
-    return;
+	if (!m_isZombieBot)
+		return false;
 
-  if (bot->m_currentProcess == Process::DestroyBreakable)
-    return;
+	// Only WAYPOINT_DJUMP source waypoints can start this special boost duck.
+	if (!(m_waypoint.flags & WAYPOINT_DJUMP))
+		return false;
 
-  const int16_t waypointIndex = !bot->m_navNode.IsEmpty()
-                                    ? bot->m_navNode.First()
-                                    : bot->m_currentWaypointIndex;
-  if (!IsValidWaypoint(waypointIndex))
-    return;
+	// Respect duck boost team configuration before changing movement or cache state.
+	if (!SemiclipDuckBoostAllowedForTeam(m_team))
+	{
+		return false;
+	}
 
-  const Path* const waypoint = g_waypoint->GetPath(waypointIndex);
-  if (!waypoint)
-    return;
+	const float time = engine->GetTime();
+	const int playerIndex = FNullEnt(m_myself) ? 0 : ENTINDEX(m_myself);
 
-  constexpr float breakableSearchRadius = 120.0f;
-  edict_t* entity = nullptr;
-  while (!FNullEnt(entity = FIND_ENTITY_IN_SPHERE(
-                       entity, bot->pev->origin, breakableSearchRadius))) {
-    const int entityIndex = ENTINDEX(entity);
-    if (entityIndex > 0 && entityIndex <= g_maxClients)
-      continue;
+	// Once started, keep the bot stationary and ducking for the whole boost window.
+	if (m_zombieBoostDuckUntil > time)
+	{
+		m_buttons = IN_DUCK;
+		m_moveSpeed = 0.0f;
+		m_strafeSpeed = 0.0f;
+		return true;
+	}
 
-    if (!IsBreakableTarget(entity, true))
-      continue;
+	constexpr float boostSourceRadius = 48.0f;
+	const bool nearBoostSource3D =
+		(pev->origin - m_waypoint.origin).GetLengthSquared() <
+		squaredf(boostSourceRadius);
+	const bool nearBoostSource2D =
+		(pev->origin - m_waypoint.origin).GetLengthSquared2D() <
+		squaredf(boostSourceRadius);
 
-    const Vector breakableOrigin = GetBoxOrigin(entity);
-    if (bot->pev->origin.z > breakableOrigin.z &&
-        waypoint->origin.z >= bot->pev->origin.z)
-      continue;
+	if (!g_waypoint || !m_navNode.HasNext())
+		return false;
 
-    TraceResult tr;
-    TraceLine(bot->EyePosition(), waypoint->origin, TraceIgnore::Nothing,
-              bot->m_myself, &tr);
-    const bool eyeTraceHitsBreakable =
-        !FNullEnt(tr.pHit) && tr.pHit == entity;
+	const Path *const boostTargetPath = g_waypoint->GetPath(m_navNode.Next());
+	constexpr float minBoostTargetHeight = 48.0f;
+	if (!boostTargetPath ||
+		boostTargetPath->origin.z <= pev->origin.z + minBoostTargetHeight)
+		return false;
 
-    TraceHull(bot->pev->origin, waypoint->origin, TraceIgnore::Nothing,
-              head_hull, bot->m_myself, &tr);
-    const bool hullTraceHitsBreakable =
-        !FNullEnt(tr.pHit) && tr.pHit == entity;
+	// Same-level ducking teammate means this bot can use that boost. A lower
+	// ducking teammate can be chained only when another free teammate is nearby.
+	bool hasNearbyTeammate = false;
+	bool hasSameLevelDuckingTeammate = false;
+	bool hasLowerDuckingTeammate = false;
+	bool hasNonDuckingTeammate = false;
+	constexpr float sameLevelDuckBoostZTolerance = 24.0f;
+	constexpr float stackedDuckBoostMinZDelta = 24.0f;
+	for (const auto &client : g_clients)
+	{
+		if (!(client.flags & CFLAG_USED) || !(client.flags & CFLAG_ALIVE) ||
+			FNullEnt(client.ent) || client.ent == m_myself)
+			continue;
 
-    if (!eyeTraceHitsBreakable && !hullTraceHitsBreakable)
-      continue;
+		if (client.team != m_team)
+			continue;
 
-    const bool entityWasIgnored = entity == bot->m_ignoreEntity;
-    if (entityWasIgnored)
-      bot->m_ignoreEntity = nullptr;
+		if ((client.ent->v.origin - m_waypoint.origin).GetLengthSquared() >
+			squaredf(72.0f))
+			continue;
 
-    bot->m_breakableEntity = entity;
-    bot->m_breakableOrigin = breakableOrigin;
-    bot->m_breakableJumpTime = 0.0f;
-    bot->SetProcess(Process::DestroyBreakable,
-                    "nearby human breakable blocks next waypoint", false,
-                    time + 20.0f);
-    return;
-  }
+		hasNearbyTeammate = true;
+		const int teammatePlayerIndex = ENTINDEX(client.ent);
+		const bool teammateDucking =
+			teammatePlayerIndex > 0 && teammatePlayerIndex <= g_maxClients &&
+			teammatePlayerIndex < 33 && g_playerDucking[teammatePlayerIndex];
+
+		if (!teammateDucking)
+		{
+			hasNonDuckingTeammate = true;
+			continue;
+		}
+
+		const float teammateZDelta = pev->origin.z - client.ent->v.origin.z;
+		if (cabsf(teammateZDelta) <= sameLevelDuckBoostZTolerance)
+		{
+			hasSameLevelDuckingTeammate = true;
+			break;
+		}
+
+		if (teammateZDelta >= stackedDuckBoostMinZDelta &&
+			(pev->groundentity == client.ent || nearBoostSource2D))
+			hasLowerDuckingTeammate = true;
+	}
+
+	if (!hasNearbyTeammate)
+		return false;
+
+	if (hasSameLevelDuckingTeammate)
+		return true;
+
+	const bool canStartRegularBoost =
+		IsOnFloor() && nearBoostSource3D && !hasLowerDuckingTeammate;
+	const bool canStartStackedBoost =
+		IsOnFloor() && nearBoostSource2D && hasLowerDuckingTeammate &&
+		hasNonDuckingTeammate;
+	if (!canStartRegularBoost && !canStartStackedBoost)
+		return false;
+
+	// This bot becomes the booster only if there is enough standing room above it.
+	if (m_zombieBoostDuckUntil <= time)
+	{
+		if (!HasStandingPlayerSpaceAboveDuckBoost(m_myself))
+		{
+			ResetPlayerDuckingState(playerIndex);
+			return false;
+		}
+
+		m_zombieBoostDuckUntil = time + 10.0f;
+		m_duckTime = m_zombieBoostDuckUntil;
+		if (SemiclipHooksEnabled())
+		{
+			// Semiclip uses this cache to render the booster and keep boost pairs solid.
+			g_playerDucking[playerIndex] = true; // immediately activate semiclip boost
+			g_playerDuckingFrom[playerIndex] = time - 1.0f;
+		}
+
+		if (ebot_debug.GetBool())
+		{
+			ServerPrint("%s zombie boost: holding duck for 10.0s (wpt %d)",
+						GetEntityName(m_myself), m_currentWaypointIndex);
+		}
+	}
+
+	// Override regular navigation while this bot is acting as the boost platform.
+	m_buttons = IN_DUCK;
+	m_moveSpeed = 0.0f;
+	m_strafeSpeed = 0.0f;
+	return true;
 }
 
-void Bot::CheckSlowThink(void) {
-  const float tempTimer = engine->GetTime();
-  extern ConVar ebot_has_semiclip;
+static void CheckNearbyHumanBreakableToWaypoint(Bot *bot, const float time)
+{
+	if (!bot || !bot->m_isAlive || bot->m_isZombieBot || !bot->pev ||
+		FNullEnt(bot->m_myself) || !g_waypoint)
+		return;
 
-  ApplyPendingHealthMultiplier(tempTimer);
+	if (bot->GetCurrentState() != Process::Default &&
+		bot->GetCurrentState() != Process::Pause)
+		return;
 
-  if (m_waypointTime < tempTimer) {
-    const bool ladderTraverse =
-        IsOnLadder() ||
-        (IsValidWaypoint(m_currentWaypointIndex) &&
-         (m_waypoint.flags & WAYPOINT_LADDER));
+	if (bot->m_currentProcess == Process::DestroyBreakable)
+		return;
 
-    if ((m_currentWaypointIndex == m_zhCampPointIndex ||
-         m_currentWaypointIndex == m_myMeshWaypoint) &&
-        IsValidWaypoint(m_currentWaypointIndex))
-      m_waypointTime = tempTimer + 7.0f;
-    else if (ladderTraverse) {
-      if (m_navNode.HasNext()) {
-        int16_t ladderResetIndex =
-            g_waypoint->FindNearestToEnt(pev->origin, 2048.0f, m_myself);
-        if (!IsValidWaypoint(ladderResetIndex))
-          ladderResetIndex = g_waypoint->FindNearest(pev->origin);
+	const int16_t waypointIndex = !bot->m_navNode.IsEmpty()
+									  ? bot->m_navNode.First()
+									  : bot->m_currentWaypointIndex;
+	if (!IsValidWaypoint(waypointIndex))
+		return;
 
-        if (IsValidWaypoint(ladderResetIndex))
-          ChangeWptIndex(ladderResetIndex);
-        else
-          FindWaypoint();
-      }
+	const Path *const waypoint = g_waypoint->GetPath(waypointIndex);
+	if (!waypoint)
+		return;
 
-      m_waypointTime = tempTimer + 12.0f;
-    }
-    else {
-      m_navNode.Clear();
-      FindWaypoint();
-      return;
-    }
-  } else
-    CalculatePing();
+	constexpr float breakableSearchRadius = 120.0f;
+	edict_t *entity = nullptr;
+	while (!FNullEnt(entity = FIND_ENTITY_IN_SPHERE(
+						 entity, bot->pev->origin, breakableSearchRadius)))
+	{
+		const int entityIndex = ENTINDEX(entity);
+		if (entityIndex > 0 && entityIndex <= g_maxClients)
+			continue;
 
-  if (m_isZombieBot && GetCurrentState() != Process::ThrowHE &&
-      GetCurrentState() != Process::ThrowFB &&
-      GetCurrentState() != Process::ThrowSM)
-    SelectKnife();
-  else {
-    const bool atHumanCamp =
-        IsValidWaypoint(m_currentWaypointIndex) &&
-        (m_currentWaypointIndex == m_zhCampPointIndex ||
-         m_currentWaypointIndex == m_myMeshWaypoint);
-    extern ConVar ebot_human_target_max_distance;
-    const float zombieThreatMaxDistance =
-        ebot_human_target_max_distance.GetFloat();
-    const bool zombieThreatNearby =
-        m_hasEnemiesNear && !FNullEnt(m_nearestEnemy) &&
-        IsZombieEntity(m_nearestEnemy) &&
-        (zombieThreatMaxDistance < 0.0f ||
-         (pev->origin - m_nearestEnemy->v.origin).GetLengthSquared2D() <=
-             squaredf(zombieThreatMaxDistance));
+		if (!IsBreakableTarget(entity, true))
+			continue;
 
-    if (atHumanCamp && (!m_currentWeapon || m_currentWeapon == Weapon::Knife))
-      SelectBestWeapon();
-    else if (zombieThreatNearby &&
-             (!m_currentWeapon || m_currentWeapon == Weapon::Knife))
-      SelectBestWeapon();
-    else if (!m_currentWeapon)
-      SelectKnife();
-    else if (!m_hasEnemiesNear && !m_hasEntitiesNear &&
-             GetCurrentState() != Process::ThrowHE &&
-             GetCurrentState() != Process::ThrowFB &&
-             GetCurrentState() != Process::ThrowSM &&
-             !(m_buttons & IN_ATTACK) && !(m_oldButtons & IN_ATTACK)) {
-      m_isEnemyReachable = false;
-      if (crandomint(1, 3) != 1) {
-        if (m_randomReloadTimer < tempTimer &&
-            !(m_buttons & IN_RELOAD) && !(m_oldButtons & IN_RELOAD)) {
-          m_buttons |= IN_RELOAD;
-          m_randomReloadTimer = tempTimer + 15.0f;
-        }
-      } else {
-        WeaponSelect *selectTab = &g_weaponSelect[0];
-        int i, id;
-        int chosenWeaponIndex = -1;
-        for (i = Const_NumWeapons; i; i--) {
-          id = selectTab[i].id;
-          if (pev->weapons & (1 << id)) {
-            if (m_ammo[g_weaponDefs[id].ammo1] && m_ammoInClip[id] != -1 &&
-                m_ammoInClip[id] < GetMaxClip(id)) {
-              chosenWeaponIndex = i;
-              break;
-            }
-          }
-        }
+		const Vector breakableOrigin = GetBoxOrigin(entity);
+		if (bot->pev->origin.z > breakableOrigin.z &&
+			waypoint->origin.z >= bot->pev->origin.z)
+			continue;
 
-        if (chosenWeaponIndex != -1) {
-          if (m_currentWeapon != selectTab[chosenWeaponIndex].id)
-            SelectWeaponByName(selectTab[chosenWeaponIndex].weaponName);
-        } else if (m_currentWaypointIndex == m_zhCampPointIndex ||
-                   m_currentWaypointIndex == m_myMeshWaypoint)
-          SelectBestWeapon();
-        else if (m_navNode.CanFollowPath() && m_navNode.HasNext())
-          SelectKnife();
-      }
-    }
+		TraceResult tr;
+		TraceLine(bot->EyePosition(), waypoint->origin, TraceIgnore::Nothing,
+				  bot->m_myself, &tr);
+		const bool eyeTraceHitsBreakable =
+			!FNullEnt(tr.pHit) && tr.pHit == entity;
 
-    CheckNearbyHumanBreakableToWaypoint(this, tempTimer);
+		TraceHull(bot->pev->origin, waypoint->origin, TraceIgnore::Nothing,
+				  head_hull, bot->m_myself, &tr);
+		const bool hullTraceHitsBreakable =
+			!FNullEnt(tr.pHit) && tr.pHit == entity;
 
-    if (ebot_human_help_breakables.GetBool() && m_isAlive &&
-        (GetCurrentState() == Process::Default ||
-         GetCurrentState() == Process::Pause)) {
-      const int breakableTraceIgnore = ebot_has_semiclip.GetBool()
-                                           ? TraceIgnore::Monsters
-                                           : TraceIgnore::Nothing;
+		if (!eyeTraceHitsBreakable && !hullTraceHitsBreakable)
+			continue;
 
-      for (Bot *const &bot : g_botManager->m_bots) {
-        if (!bot || bot == this)
-          continue;
+		const bool entityWasIgnored = entity == bot->m_ignoreEntity;
+		if (entityWasIgnored)
+			bot->m_ignoreEntity = nullptr;
 
-        if (FNullEnt(bot->m_myself) || !bot->pev)
-          continue;
-
-        if (!bot->m_isAlive || bot->m_isZombieBot || bot->m_team != m_team)
-          continue;
-
-        if (bot->GetCurrentState() != Process::DestroyBreakable ||
-            !bot->DestroyBreakableReq())
-          continue;
-
-        if (FNullEnt(bot->m_breakableEntity) ||
-            (pev->origin - bot->pev->origin).GetLengthSquared() >
-                squaredf(150.0f))
-          continue;
-
-        if (m_ignoreEntity == bot->m_breakableEntity)
-          continue;
-
-        TraceResult tr;
-        TraceResult tr2;
-        const Vector breakableOrigin = GetBoxOrigin(bot->m_breakableEntity);
-        TraceHull(EyePosition(), breakableOrigin, breakableTraceIgnore,
-                  point_hull, m_myself, &tr);
-        TraceHull(pev->origin, breakableOrigin, breakableTraceIgnore, head_hull,
-                  m_myself, &tr2);
-
-        if ((!FNullEnt(tr.pHit) && tr.pHit == bot->m_breakableEntity) ||
-            (!FNullEnt(tr2.pHit) && tr2.pHit == bot->m_breakableEntity)) {
-          m_breakableEntity = bot->m_breakableEntity;
-          m_breakableOrigin = breakableOrigin;
-          if (SetProcess(Process::DestroyBreakable,
-                         "helping nearby human destroy same breakable", false,
-                         tempTimer + 10.0f))
-            break;
-        }
-      }
-    }
-  }
-
-  if (ebot_zombie_help_breakables.GetBool() && ebot_has_semiclip.GetBool() &&
-      m_isAlive && m_isZombieBot &&
-      (GetCurrentState() == Process::Default ||
-       GetCurrentState() == Process::Pause)) {
-    for (Bot *const &bot : g_botManager->m_bots) {
-      if (!bot || bot == this)
-        continue;
-
-      if (FNullEnt(bot->m_myself) || !bot->pev)
-        continue;
-
-      if (!bot->m_isAlive || !bot->m_isZombieBot || bot->m_team != m_team)
-        continue;
-
-      if (bot->GetCurrentState() != Process::DestroyBreakable ||
-          !bot->DestroyBreakableReq())
-        continue;
-
-      if (FNullEnt(bot->m_breakableEntity) ||
-          (pev->origin - bot->pev->origin).GetLengthSquared() >
-              squaredf(24.0f))
-        continue;
-
-      if (m_ignoreEntity == bot->m_breakableEntity)
-        continue;
-
-      m_breakableEntity = bot->m_breakableEntity;
-      m_breakableOrigin = GetBoxOrigin(bot->m_breakableEntity);
-
-      if (SetProcess(Process::DestroyBreakable,
-                     "helping nearby zombie destroy same breakable", false,
-                     tempTimer + 20.0f))
-        break;
-    }
-  }
-
-  if (!g_roundEnded && m_randomAttackTimer < tempTimer &&
-      g_DelayTimer < tempTimer) // simulate players with random knife attacks
-  {
-    extern ConVar ebot_ignore_enemies;
-    if (!ebot_ignore_enemies.GetBool()) {
-      if (m_isStuck && m_personality != Personality::Careful) {
-        if (m_personality == Personality::Rusher)
-          m_randomAttackTimer = 0.0f;
-        else
-          m_randomAttackTimer = tempTimer + crandomfloat(0.1f, 10.0f);
-      } else if (m_personality == Personality::Rusher)
-        m_randomAttackTimer = tempTimer + crandomfloat(0.1f, 30.0f);
-      else if (m_personality == Personality::Careful)
-        m_randomAttackTimer = tempTimer + crandomfloat(10.0f, 100.0f);
-      else
-        m_randomAttackTimer = tempTimer + crandomfloat(0.15f, 75.0f);
-
-      if (m_currentWeapon == Weapon::Knife) {
-        if (crandomint(1, 3) == 1)
-          m_buttons |= IN_ATTACK;
-        else
-          m_buttons |= IN_ATTACK2;
-      }
-    }
-  }
-
-  if (g_roundEnded) {
-    m_team = Team::Terrorist;
-    m_isZombieBot = true;
-    m_hasEnemiesNear = false;
-    m_hasFriendsNear = false;
-    m_nearestEnemy = nullptr;
-  } else {
-    const bool isZombieEntity = IsZombieEntity(m_myself);
-    if (m_isZombieBot != isZombieEntity) {
-      const bool wasZombie = m_isZombieBot;
-      m_isZombieBot = isZombieEntity;
-      if (!wasZombie && m_isZombieBot) {
-        ScheduleHealthMultiplier();
-      }
-      else if (!m_isZombieBot)
-        m_healthMultiplierTime = 0.0f;
-
-      m_waitForLeaveWaypoint = false;
-      m_navNode.Clear();
-      FindWaypoint();
-      FindEnemyEntities();
-      FindFriendsAndEnemiens();
-    }
-
-    if (!m_isZombieBot && IsValidWaypoint(m_zhCampPointIndex) &&
-        !g_waypoint->m_zmHmPoints.IsEmpty()) {
-      const Path zhPath = g_waypoint->m_paths[m_zhCampPointIndex];
-      if (!(zhPath.flags & WAYPOINT_ZMHMCAMP) &&
-          !(zhPath.flags & WAYPOINT_HMCAMPMESH)) {
-        m_zhCampPointIndex = -1;
-        FindGoalHuman();
-      }
-    }
-
-    if (m_hasEnemiesNear) {
-      if ((m_isEnemyReachable ||
-           m_currentWaypointIndex == m_zhCampPointIndex) &&
-          chanceof(ebot_use_grenade_percent.GetInt()) &&
-          !FNullEnt(m_nearestEnemy))
-        CheckGrenadeThrow(m_nearestEnemy);
-    } else {
-      if (ebot_use_flare.GetBool() && !g_roundEnded &&
-          g_DelayTimer < tempTimer && !m_isZombieBot && !m_hasEnemiesNear &&
-          !FNullEnt(m_nearestEnemy)) {
-        if (pev->weapons & (1 << Weapon::SmGrenade) && chanceof(10) &&
-            (pev->origin - m_lookAt).GetLengthSquared2D() > squaredf(256.0f)) {
-          m_throw = m_lookAt;
-          SetProcess(Process::ThrowSM, "throwing flare", false,
-                     tempTimer + 5.0f);
-        }
-      }
-    }
-  }
-
-  m_index = GetIndex() - 1;
-
-  // zp & biohazard flashlight support
-  if (ebot_force_flashlight.GetBool() && !m_isZombieBot && !(pev->effects & EF_DIMLIGHT))
-  {
-      m_impulse = 100;
-  } 
+		bot->m_breakableEntity = entity;
+		bot->m_breakableOrigin = breakableOrigin;
+		bot->m_breakableJumpTime = 0.0f;
+		bot->SetProcess(Process::DestroyBreakable,
+						"nearby human breakable blocks next waypoint", false,
+						time + 20.0f);
+		return;
+	}
 }
 
-bool Bot::IsAttacking(const edict_t *player) {
-  return (player->v.buttons & IN_ATTACK || player->v.oldbuttons & IN_ATTACK);
+void Bot::CheckSlowThink(void)
+{
+	BotPerf::Scope perfScope(BotPerf::Metric::CheckSlowThink, this, 1);
+	const float tempTimer = engine->GetTime();
+	extern ConVar ebot_has_semiclip;
+
+	ApplyPendingHealthMultiplier(tempTimer);
+
+	if (m_waypointTime < tempTimer)
+	{
+		const bool ladderTraverse =
+			IsOnLadder() ||
+			(IsValidWaypoint(m_currentWaypointIndex) &&
+			 (m_waypoint.flags & WAYPOINT_LADDER));
+
+		if ((m_currentWaypointIndex == m_zhCampPointIndex ||
+			 m_currentWaypointIndex == m_myMeshWaypoint) &&
+			IsValidWaypoint(m_currentWaypointIndex))
+			m_waypointTime = tempTimer + 7.0f;
+		else if (ladderTraverse)
+		{
+			if (m_navNode.HasNext())
+			{
+				int16_t ladderResetIndex =
+					g_waypoint->FindNearestToEnt(pev->origin, 2048.0f, m_myself);
+				if (!IsValidWaypoint(ladderResetIndex))
+					ladderResetIndex = g_waypoint->FindNearest(pev->origin);
+
+				if (IsValidWaypoint(ladderResetIndex))
+					ChangeWptIndex(ladderResetIndex);
+				else
+					FindWaypoint();
+			}
+
+			m_waypointTime = tempTimer + 12.0f;
+		}
+		else
+		{
+			m_navNode.Clear();
+			FindWaypoint();
+			return;
+		}
+	}
+	else
+		CalculatePing();
+
+	if (m_isZombieBot && GetCurrentState() != Process::ThrowHE &&
+		GetCurrentState() != Process::ThrowFB &&
+		GetCurrentState() != Process::ThrowSM)
+		SelectKnife();
+	else
+	{
+		const bool atHumanCamp =
+			IsValidWaypoint(m_currentWaypointIndex) &&
+			(m_currentWaypointIndex == m_zhCampPointIndex ||
+			 m_currentWaypointIndex == m_myMeshWaypoint);
+		extern ConVar ebot_human_target_max_distance;
+		const float zombieThreatMaxDistance =
+			ebot_human_target_max_distance.GetFloat();
+		const bool zombieThreatNearby =
+			m_hasEnemiesNear && !FNullEnt(m_nearestEnemy) &&
+			IsZombieEntity(m_nearestEnemy) &&
+			(zombieThreatMaxDistance < 0.0f ||
+			 (pev->origin - m_nearestEnemy->v.origin).GetLengthSquared2D() <=
+				 squaredf(zombieThreatMaxDistance));
+
+		if (atHumanCamp && (!m_currentWeapon || m_currentWeapon == Weapon::Knife))
+			SelectBestWeapon();
+		else if (zombieThreatNearby &&
+				 (!m_currentWeapon || m_currentWeapon == Weapon::Knife))
+			SelectBestWeapon();
+		else if (!m_currentWeapon)
+			SelectKnife();
+		else if (!m_hasEnemiesNear && !m_hasEntitiesNear &&
+				 GetCurrentState() != Process::ThrowHE &&
+				 GetCurrentState() != Process::ThrowFB &&
+				 GetCurrentState() != Process::ThrowSM &&
+				 !(m_buttons & IN_ATTACK) && !(m_oldButtons & IN_ATTACK))
+		{
+			m_isEnemyReachable = false;
+			if (crandomint(1, 3) != 1)
+			{
+				if (m_randomReloadTimer < tempTimer &&
+					!(m_buttons & IN_RELOAD) && !(m_oldButtons & IN_RELOAD))
+				{
+					m_buttons |= IN_RELOAD;
+					m_randomReloadTimer = tempTimer + 15.0f;
+				}
+			}
+			else
+			{
+				WeaponSelect *selectTab = &g_weaponSelect[0];
+				int i, id;
+				int chosenWeaponIndex = -1;
+				for (i = Const_NumWeapons; i; i--)
+				{
+					id = selectTab[i].id;
+					if (pev->weapons & (1 << id))
+					{
+						if (m_ammo[g_weaponDefs[id].ammo1] && m_ammoInClip[id] != -1 &&
+							m_ammoInClip[id] < GetMaxClip(id))
+						{
+							chosenWeaponIndex = i;
+							break;
+						}
+					}
+				}
+
+				if (chosenWeaponIndex != -1)
+				{
+					if (m_currentWeapon != selectTab[chosenWeaponIndex].id)
+						SelectWeaponByName(selectTab[chosenWeaponIndex].weaponName);
+				}
+				else if (m_currentWaypointIndex == m_zhCampPointIndex ||
+						 m_currentWaypointIndex == m_myMeshWaypoint)
+					SelectBestWeapon();
+				else if (m_navNode.CanFollowPath() && m_navNode.HasNext())
+					SelectKnife();
+			}
+		}
+
+		CheckNearbyHumanBreakableToWaypoint(this, tempTimer);
+
+		if (ebot_human_help_breakables.GetBool() && m_isAlive &&
+			(GetCurrentState() == Process::Default ||
+			 GetCurrentState() == Process::Pause))
+		{
+			const int breakableTraceIgnore = ebot_has_semiclip.GetBool()
+												 ? TraceIgnore::Monsters
+												 : TraceIgnore::Nothing;
+
+			for (Bot *const &bot : g_botManager->m_bots)
+			{
+				if (!bot || bot == this)
+					continue;
+
+				if (FNullEnt(bot->m_myself) || !bot->pev)
+					continue;
+
+				if (!bot->m_isAlive || bot->m_isZombieBot || bot->m_team != m_team)
+					continue;
+
+				if (bot->GetCurrentState() != Process::DestroyBreakable ||
+					!bot->DestroyBreakableReq())
+					continue;
+
+				if (FNullEnt(bot->m_breakableEntity) ||
+					(pev->origin - bot->pev->origin).GetLengthSquared() >
+						squaredf(150.0f))
+					continue;
+
+				if (m_ignoreEntity == bot->m_breakableEntity)
+					continue;
+
+				TraceResult tr;
+				TraceResult tr2;
+				const Vector breakableOrigin = GetBoxOrigin(bot->m_breakableEntity);
+				TraceHull(EyePosition(), breakableOrigin, breakableTraceIgnore,
+						  point_hull, m_myself, &tr);
+				TraceHull(pev->origin, breakableOrigin, breakableTraceIgnore, head_hull,
+						  m_myself, &tr2);
+
+				if ((!FNullEnt(tr.pHit) && tr.pHit == bot->m_breakableEntity) ||
+					(!FNullEnt(tr2.pHit) && tr2.pHit == bot->m_breakableEntity))
+				{
+					m_breakableEntity = bot->m_breakableEntity;
+					m_breakableOrigin = breakableOrigin;
+					if (SetProcess(Process::DestroyBreakable,
+								   "helping nearby human destroy same breakable", false,
+								   tempTimer + 10.0f))
+						break;
+				}
+			}
+		}
+	}
+
+	if (ebot_zombie_help_breakables.GetBool() && ebot_has_semiclip.GetBool() &&
+		m_isAlive && m_isZombieBot &&
+		(GetCurrentState() == Process::Default ||
+		 GetCurrentState() == Process::Pause))
+	{
+		for (Bot *const &bot : g_botManager->m_bots)
+		{
+			if (!bot || bot == this)
+				continue;
+
+			if (FNullEnt(bot->m_myself) || !bot->pev)
+				continue;
+
+			if (!bot->m_isAlive || !bot->m_isZombieBot || bot->m_team != m_team)
+				continue;
+
+			if (bot->GetCurrentState() != Process::DestroyBreakable ||
+				!bot->DestroyBreakableReq())
+				continue;
+
+			if (FNullEnt(bot->m_breakableEntity) ||
+				(pev->origin - bot->pev->origin).GetLengthSquared() >
+					squaredf(24.0f))
+				continue;
+
+			if (m_ignoreEntity == bot->m_breakableEntity)
+				continue;
+
+			m_breakableEntity = bot->m_breakableEntity;
+			m_breakableOrigin = GetBoxOrigin(bot->m_breakableEntity);
+
+			if (SetProcess(Process::DestroyBreakable,
+						   "helping nearby zombie destroy same breakable", false,
+						   tempTimer + 20.0f))
+				break;
+		}
+	}
+
+	if (!g_roundEnded && m_randomAttackTimer < tempTimer &&
+		g_DelayTimer < tempTimer) // simulate players with random knife attacks
+	{
+		extern ConVar ebot_ignore_enemies;
+		if (!ebot_ignore_enemies.GetBool())
+		{
+			if (m_isStuck && m_personality != Personality::Careful)
+			{
+				if (m_personality == Personality::Rusher)
+					m_randomAttackTimer = 0.0f;
+				else
+					m_randomAttackTimer = tempTimer + crandomfloat(0.1f, 10.0f);
+			}
+			else if (m_personality == Personality::Rusher)
+				m_randomAttackTimer = tempTimer + crandomfloat(0.1f, 30.0f);
+			else if (m_personality == Personality::Careful)
+				m_randomAttackTimer = tempTimer + crandomfloat(10.0f, 100.0f);
+			else
+				m_randomAttackTimer = tempTimer + crandomfloat(0.15f, 75.0f);
+
+			if (m_currentWeapon == Weapon::Knife)
+			{
+				if (crandomint(1, 3) == 1)
+					m_buttons |= IN_ATTACK;
+				else
+					m_buttons |= IN_ATTACK2;
+			}
+		}
+	}
+
+	if (g_roundEnded)
+	{
+		m_team = Team::Terrorist;
+		m_isZombieBot = true;
+		m_hasEnemiesNear = false;
+		m_hasFriendsNear = false;
+		m_nearestEnemy = nullptr;
+	}
+	else
+	{
+		const bool isZombieEntity = IsZombieEntity(m_myself);
+		if (m_isZombieBot != isZombieEntity)
+		{
+			const bool wasZombie = m_isZombieBot;
+			m_isZombieBot = isZombieEntity;
+			if (!wasZombie && m_isZombieBot)
+			{
+				ScheduleHealthMultiplier();
+			}
+			else if (!m_isZombieBot)
+				m_healthMultiplierTime = 0.0f;
+
+			m_waitForLeaveWaypoint = false;
+			m_navNode.Clear();
+			FindWaypoint();
+			FindEnemyEntities();
+			FindFriendsAndEnemiens();
+		}
+
+		if (!m_isZombieBot && IsValidWaypoint(m_zhCampPointIndex) &&
+			!g_waypoint->m_zmHmPoints.IsEmpty())
+		{
+			const Path zhPath = g_waypoint->m_paths[m_zhCampPointIndex];
+			if (!(zhPath.flags & WAYPOINT_ZMHMCAMP) &&
+				!(zhPath.flags & WAYPOINT_HMCAMPMESH))
+			{
+				m_zhCampPointIndex = -1;
+				FindGoalHuman();
+			}
+		}
+
+		if (m_hasEnemiesNear)
+		{
+			if ((m_isEnemyReachable ||
+				 m_currentWaypointIndex == m_zhCampPointIndex) &&
+				chanceof(ebot_use_grenade_percent.GetInt()) &&
+				!FNullEnt(m_nearestEnemy))
+				CheckGrenadeThrow(m_nearestEnemy);
+		}
+		else
+		{
+			if (ebot_use_flare.GetBool() && !g_roundEnded &&
+				g_DelayTimer < tempTimer && !m_isZombieBot && !m_hasEnemiesNear &&
+				!FNullEnt(m_nearestEnemy))
+			{
+				if (pev->weapons & (1 << Weapon::SmGrenade) && chanceof(10) &&
+					(pev->origin - m_lookAt).GetLengthSquared2D() > squaredf(256.0f))
+				{
+					m_throw = m_lookAt;
+					SetProcess(Process::ThrowSM, "throwing flare", false,
+							   tempTimer + 5.0f);
+				}
+			}
+		}
+	}
+
+	m_index = GetIndex() - 1;
+
+	// zp & biohazard flashlight support
+	if (ebot_force_flashlight.GetBool() && !m_isZombieBot && !(pev->effects & EF_DIMLIGHT))
+	{
+		m_impulse = 100;
+	}
 }
 
-void Bot::UpdateLooking(void) {
-  if (m_isZombieBot) {
-    bool usingLadderPath = IsOnLadder() ||
-        (IsValidWaypoint(m_currentWaypointIndex) &&
-         ((m_waypoint.flags & WAYPOINT_LADDER) != 0));
-    if (!usingLadderPath && g_waypoint && m_navNode.HasNext()) {
-      const Path *const nextPath = g_waypoint->GetPath(m_navNode.Next());
-      usingLadderPath = nextPath && ((nextPath->flags & WAYPOINT_LADDER) != 0);
-    }
-
-    const bool enemyInKnifeReach =
-        m_hasEnemiesNear && !FNullEnt(m_nearestEnemy) &&
-        IsAlive(m_nearestEnemy) &&
-        (pev->origin - m_enemyOrigin).GetLengthSquared2D() < squaredf(64.0f) &&
-        cabsf(pev->origin.z - m_enemyOrigin.z) < 72.0f;
-
-    if (usingLadderPath && !enemyInKnifeReach) {
-      LookAtAround();
-      return;
-    }
-
-    if (m_hasEntitiesNear && m_entityDistance < 384.0f &&
-        (m_entityDistance < m_enemyDistance || !m_hasEnemiesNear)) {
-      if (!FNullEnt(m_nearestEntity) &&
-          CheckEntityVisibility(m_nearestEntity)) {
-        m_entityDistance = (EyePosition() - m_entityOrigin).GetLength();
-        LookAt(m_entityOrigin, m_nearestEntity->v.velocity);
-        FireWeapon(m_entityDistance);
-        return;
-      }
-
-      m_hasEntitiesNear = false;
-      m_nearestEntity = nullptr;
-    }
-
-    if (m_hasEnemiesNear && (m_isEnemyReachable || m_enemyDistance < 384.0f) &&
-        IsAlive(m_nearestEnemy)) {
-      if (CheckVisibility(m_nearestEnemy)) {
-        LookAt(m_nearestEnemy->v.origin, m_nearestEnemy->v.velocity);
-        FireWeapon(m_enemyDistance);
-      }
-      else
-          LookAt(m_destOrigin);
-      return;
-    }
-
-    LookAtAround();
-    return;
-  }
-
-  if (m_hasEntitiesNear &&
-      (m_entityDistance < m_enemyDistance || !m_hasEnemiesNear)) {
-    if (!FNullEnt(m_nearestEntity) &&
-        CheckEntityVisibility(m_nearestEntity)) {
-      m_entityDistance = (EyePosition() - m_entityOrigin).GetLength();
-      LookAt(m_entityOrigin, m_nearestEntity->v.velocity);
-      FireWeapon(m_entityDistance);
-      return;
-    }
-
-    m_hasEntitiesNear = false;
-    m_nearestEntity = nullptr;
-  }
-
-  if (m_hasEnemiesNear && IsAlive(m_nearestEnemy)) {
-    if (CheckVisibility(m_nearestEnemy)) {
-      LookAt(m_enemyOrigin, m_nearestEnemy->v.velocity);
-      FireWeapon(m_enemyDistance);
-    } else
-      LookAt(m_enemyOrigin);
-    return;
-  }
-
-  if (m_enemySeeTime + 8.0f > engine->GetTime() &&
-      m_team != GetCachedPlayerTeam(m_nearestEnemy)) {
-    if (IsAlive(m_nearestEnemy))
-      LookAt(m_nearestEnemy->v.origin + m_nearestEnemy->v.view_ofs,
-             m_nearestEnemy->v.velocity);
-    else
-      LookAt(m_enemyOrigin);
-
-    return;
-  }
-
-  LookAtAround();
+bool Bot::IsAttacking(const edict_t *player)
+{
+	return (player->v.buttons & IN_ATTACK || player->v.oldbuttons & IN_ATTACK);
 }
 
-void Bot::LookAtAround(void) {
-    if (IsAttacking(m_myself))
-        return;
+void Bot::UpdateLooking(void)
+{
+	if (m_isZombieBot)
+	{
+		bool usingLadderPath = IsOnLadder() ||
+							   (IsValidWaypoint(m_currentWaypointIndex) &&
+								((m_waypoint.flags & WAYPOINT_LADDER) != 0));
+		if (!usingLadderPath && g_waypoint && m_navNode.HasNext())
+		{
+			const Path *const nextPath = g_waypoint->GetPath(m_navNode.Next());
+			usingLadderPath = nextPath && ((nextPath->flags & WAYPOINT_LADDER) != 0);
+		}
 
-  m_updateLooking = true;
-  m_lookVelocity = nullvec;
-  if (m_waypoint.flags & WAYPOINT_USEBUTTON) {
-    const Vector origin = m_waypoint.origin;
-    if ((pev->origin - origin).GetLengthSquared() < squaredf(80.0f)) {
-      if (g_gameVersion & Game::Xash) {
-        m_lookAt = origin;
-        if (!(m_buttons & IN_USE) && !(m_oldButtons & IN_USE))
-          m_buttons |= IN_USE;
-        return;
-      } else {
-        edict_t *button = FindButton();
-        if (button) // no need to look at, thanks to the game...
-          MDLL_Use(button, m_myself);
-        else {
-          m_lookAt = origin;
-          if (!(m_buttons & IN_USE) && !(m_oldButtons & IN_USE))
-            m_buttons |= IN_USE;
-          return;
-        }
-      }
-    }
-  } else if (m_waypoint.flags & WAYPOINT_LADDER || IsOnLadder()) {
-    m_lookAt = m_destOrigin + pev->view_ofs;
-    m_pauseTime = engine->GetTime() + 1.0f;
-    return;
-  } else if (m_isZombieBot) {
-    if (m_navNode.HasNext()) {
-      const Path *next = g_waypoint->GetPath(m_navNode.Next());
-      if (next)
-        m_lookAt = next->origin + pev->view_ofs;
-    } else {
-      m_lookAt.x = m_destOrigin.x + pev->view_ofs.x;
-      m_lookAt.y = m_destOrigin.y + pev->view_ofs.y;
-      m_lookAt.z = pev->origin.z + pev->view_ofs.z;
-    }
+		const bool enemyInKnifeReach =
+			m_hasEnemiesNear && !FNullEnt(m_nearestEnemy) &&
+			IsAlive(m_nearestEnemy) &&
+			(pev->origin - m_enemyOrigin).GetLengthSquared2D() < squaredf(64.0f) &&
+			cabsf(pev->origin.z - m_enemyOrigin.z) < 72.0f;
 
-    m_pauseTime = engine->GetTime() + 1.0f;
-    return;
-  } else if (
-      m_hasFriendsNear && !FNullEnt(m_nearestFriend) &&
-      IsAttacking(m_nearestFriend) &&
-      ((g_botManager->GetBot(m_nearestFriend) &&
-        g_botManager->GetBot(m_nearestFriend)->m_currentWeapon != Weapon::Knife) ||
-       (!g_botManager->GetBot(m_nearestFriend) &&
-        ENTINDEX(m_nearestFriend) > 0 && ENTINDEX(m_nearestFriend) < 33 &&
-        g_playerCurrentWeapon[ENTINDEX(m_nearestFriend)] > 0 &&
-        g_playerCurrentWeapon[ENTINDEX(m_nearestFriend)] != Weapon::Knife))) {
-    const Bot *bot = g_botManager->GetBot(m_nearestFriend);
-    if (bot) {
-      m_lookAt = bot->m_lookAt;
-      if (bot->m_hasEnemiesNear) {
-        edict_t *enemy = bot->m_nearestEnemy;
-        if (!FNullEnt(enemy) && CheckGrenadeThrow(enemy))
-          return;
-      }
-    } else {
-      TraceResult tr;
-      const Vector eyePosition =
-          m_nearestFriend->v.origin + m_nearestFriend->v.view_ofs;
-      MakeVectors(m_nearestFriend->v.angles);
-      TraceLine(eyePosition, eyePosition + g_pGlobals->v_forward * 2000.0f,
-                TraceIgnore::Nothing, m_nearestFriend, &tr);
+		if (usingLadderPath && !enemyInKnifeReach)
+		{
+			LookAtAround();
+			return;
+		}
 
-      if (!FNullEnt(tr.pHit) && tr.pHit != m_myself)
-        m_lookAt = GetEntityOrigin(tr.pHit);
-      else
-        m_lookAt = tr.vecEndPos;
-    }
+		if (m_hasEntitiesNear && m_entityDistance < 384.0f &&
+			(m_entityDistance < m_enemyDistance || !m_hasEnemiesNear))
+		{
+			if (!FNullEnt(m_nearestEntity) &&
+				CheckEntityVisibility(m_nearestEntity))
+			{
+				m_entityDistance = (EyePosition() - m_entityOrigin).GetLength();
+				LookAt(m_entityOrigin, m_nearestEntity->v.velocity);
+				FireWeapon(m_entityDistance);
+				return;
+			}
 
-    m_pauseTime = engine->GetTime() + crandomfloat(2.0f, 7.0f);
-    if (m_currentWeapon == Weapon::Knife)
-      SelectBestWeapon();
+			m_hasEntitiesNear = false;
+			m_nearestEntity = nullptr;
+		}
 
-    return;
-  }
+		if (m_hasEnemiesNear && (m_isEnemyReachable || m_enemyDistance < 384.0f) &&
+			IsAlive(m_nearestEnemy))
+		{
+			if (CheckVisibility(m_nearestEnemy))
+			{
+				LookAt(m_nearestEnemy->v.origin, m_nearestEnemy->v.velocity);
+				FireWeapon(m_enemyDistance);
+			}
+			else
+				LookAt(m_destOrigin);
+			return;
+		}
 
-  const float time2 = engine->GetTime();
-  if (m_pauseTime > time2)
-    return;
+		LookAtAround();
+		return;
+	}
 
-  if (m_isSlowThink) {
-    if (chanceof(m_senseChance)) // who's footsteps is this or fire sounds?
-    {
-      float maxDist;
-      for (const auto &client : g_clients) {
-        if (FNullEnt(client.ent))
-          continue;
+	if (m_hasEntitiesNear &&
+		(m_entityDistance < m_enemyDistance || !m_hasEnemiesNear))
+	{
+		if (!FNullEnt(m_nearestEntity) &&
+			CheckEntityVisibility(m_nearestEntity))
+		{
+			m_entityDistance = (EyePosition() - m_entityOrigin).GetLength();
+			LookAt(m_entityOrigin, m_nearestEntity->v.velocity);
+			FireWeapon(m_entityDistance);
+			return;
+		}
 
-        // we can see our friends in radar... let bots act like that.
-        if (client.team == m_team)
-          continue;
+		m_hasEntitiesNear = false;
+		m_nearestEntity = nullptr;
+	}
 
-        if (!(client.flags & CFLAG_USED))
-          continue;
+	if (m_hasEnemiesNear && IsAlive(m_nearestEnemy))
+	{
+		if (CheckVisibility(m_nearestEnemy))
+		{
+			LookAt(m_enemyOrigin, m_nearestEnemy->v.velocity);
+			FireWeapon(m_enemyDistance);
+		}
+		else
+			LookAt(m_enemyOrigin);
+		return;
+	}
 
-        if (!(client.flags & CFLAG_ALIVE))
-          continue;
+	if (m_enemySeeTime + 8.0f > engine->GetTime() &&
+		m_team != GetCachedPlayerTeam(m_nearestEnemy))
+	{
+		if (IsAlive(m_nearestEnemy))
+			LookAt(m_nearestEnemy->v.origin + m_nearestEnemy->v.view_ofs,
+				   m_nearestEnemy->v.velocity);
+		else
+			LookAt(m_enemyOrigin);
 
-        if (client.ent->v.flags & FL_NOTARGET)
-          continue;
+		return;
+	}
 
-        maxDist = 1280.0f;
-        if (!IsAttacking(client.ent)) {
-          if ((client.ent->v.flags & FL_DUCKING))
-            continue;
-
-          if (client.ent->v.speed < client.ent->v.maxspeed * 0.66f)
-            continue;
-
-          maxDist = 768.0f;
-        }
-
-        if (((pev->origin + pev->velocity) -
-             (client.ent->v.origin + client.ent->v.velocity))
-                .GetLengthSquared() > squaredf(maxDist))
-          continue;
-
-        if (m_skill > (m_personality == Personality::Rusher ? 30 : 10))
-          SelectBestWeapon();
-
-        m_pauseTime = time2 + crandomfloat(2.0f, 7.0f);
-        m_lookAt = client.ent->v.origin + client.ent->v.view_ofs;
-        CheckGrenadeThrow(client.ent);
-        return;
-      }
-    }
-  }
-
-  if (m_searchTime > time2) {
-    if (m_navNode.HasNext()) {
-      const Path *next = g_waypoint->GetPath(m_navNode.Next());
-      if (next)
-        m_lookAt = next->origin + pev->view_ofs;
-    }
-
-    return;
-  }
-
-  const Vector nextFrame = EyePosition() + pev->velocity;
-  Vector selectRandom;
-  Vector bestLookPos = nextFrame;
-  bestLookPos.x += crandomfloat(-1024.0f, 1024.0f);
-  bestLookPos.y += crandomfloat(-1024.0f, 1024.0f);
-  bestLookPos.z += crandomfloat(-256.0f, 256.0f);
-
-  const int16_t index = g_waypoint->FindNearest(bestLookPos, 999999.0f);
-  if (IsValidWaypoint(index) && m_knownWaypointIndex[0] != index &&
-      m_knownWaypointIndex[1] != index && m_knownWaypointIndex[2] != index &&
-      m_knownWaypointIndex[3] != index && m_knownWaypointIndex[4] != index &&
-      m_knownWaypointIndex[5] != index) {
-    const Path *pointer = g_waypoint->GetPath(index);
-    if (pointer) {
-      const Vector waypointOrigin = pointer->origin;
-      const float waypointRadius = static_cast<float>(pointer->radius);
-      selectRandom.x =
-          waypointOrigin.x + crandomfloat(-waypointRadius, waypointRadius);
-      selectRandom.y =
-          waypointOrigin.y + crandomfloat(-waypointRadius, waypointRadius);
-      selectRandom.z = waypointOrigin.z + pev->view_ofs.z;
-      m_knownWaypointIndex[0] = index;
-      m_knownWaypointIndex[1] = m_knownWaypointIndex[0];
-      m_knownWaypointIndex[2] = m_knownWaypointIndex[1];
-      m_knownWaypointIndex[3] = m_knownWaypointIndex[2];
-      m_knownWaypointIndex[4] = m_knownWaypointIndex[3];
-      m_knownWaypointIndex[5] = m_knownWaypointIndex[4];
-    }
-  }
-
-  if ((pev->origin - selectRandom).GetLengthSquared() > squaredf(512.0f) &&
-      IsVisible(selectRandom, m_myself)) {
-    m_lookAt = selectRandom;
-    m_pauseTime = time2 + crandomfloat(1.05f, 1.45f);
-  }
-
-  m_searchTime = time2 + crandomfloat(0.2f, 0.3f);
+	LookAtAround();
 }
 
-void Bot::CalculatePing(void) {
-  extern ConVar ebot_ping;
-  if (!ebot_ping.GetBool())
-    return;
+void Bot::LookAtAround(void)
+{
+	if (IsAttacking(m_myself))
+		return;
 
-  // save cpu power if no one is lookin' at scoreboard...
-  if (g_fakePingUpdate < engine->GetTime())
-    return;
+	m_updateLooking = true;
+	m_lookVelocity = nullvec;
+	if (m_waypoint.flags & WAYPOINT_USEBUTTON)
+	{
+		const Vector origin = m_waypoint.origin;
+		if ((pev->origin - origin).GetLengthSquared() < squaredf(80.0f))
+		{
+			if (g_gameVersion & Game::Xash)
+			{
+				m_lookAt = origin;
+				if (!(m_buttons & IN_USE) && !(m_oldButtons & IN_USE))
+					m_buttons |= IN_USE;
+				return;
+			}
+			else
+			{
+				edict_t *button = FindButton();
+				if (button) // no need to look at, thanks to the game...
+					MDLL_Use(button, m_myself);
+				else
+				{
+					m_lookAt = origin;
+					if (!(m_buttons & IN_USE) && !(m_oldButtons & IN_USE))
+						m_buttons |= IN_USE;
+					return;
+				}
+			}
+		}
+	}
+	else if (m_waypoint.flags & WAYPOINT_LADDER || IsOnLadder())
+	{
+		m_lookAt = m_destOrigin + pev->view_ofs;
+		m_pauseTime = engine->GetTime() + 1.0f;
+		return;
+	}
+	else if (m_isZombieBot)
+	{
+		if (m_navNode.HasNext())
+		{
+			const Path *next = g_waypoint->GetPath(m_navNode.Next());
+			if (next)
+				m_lookAt = next->origin + pev->view_ofs;
+		}
+		else
+		{
+			m_lookAt.x = m_destOrigin.x + pev->view_ofs.x;
+			m_lookAt.y = m_destOrigin.y + pev->view_ofs.y;
+			m_lookAt.z = pev->origin.z + pev->view_ofs.z;
+		}
 
-  int averagePing = 0;
-  int numHumans = 0;
-  int ping, loss;
+		m_pauseTime = engine->GetTime() + 1.0f;
+		return;
+	}
+	else if (
+		m_hasFriendsNear && !FNullEnt(m_nearestFriend) &&
+		IsAttacking(m_nearestFriend) &&
+		((g_botManager->GetBot(m_nearestFriend) &&
+		  g_botManager->GetBot(m_nearestFriend)->m_currentWeapon != Weapon::Knife) ||
+		 (!g_botManager->GetBot(m_nearestFriend) &&
+		  ENTINDEX(m_nearestFriend) > 0 && ENTINDEX(m_nearestFriend) < 33 &&
+		  g_playerCurrentWeapon[ENTINDEX(m_nearestFriend)] > 0 &&
+		  g_playerCurrentWeapon[ENTINDEX(m_nearestFriend)] != Weapon::Knife)))
+	{
+		const Bot *bot = g_botManager->GetBot(m_nearestFriend);
+		if (bot)
+		{
+			m_lookAt = bot->m_lookAt;
+			if (bot->m_hasEnemiesNear)
+			{
+				edict_t *enemy = bot->m_nearestEnemy;
+				if (!FNullEnt(enemy) && CheckGrenadeThrow(enemy))
+					return;
+			}
+		}
+		else
+		{
+			TraceResult tr;
+			const Vector eyePosition =
+				m_nearestFriend->v.origin + m_nearestFriend->v.view_ofs;
+			MakeVectors(m_nearestFriend->v.angles);
+			TraceLine(eyePosition, eyePosition + g_pGlobals->v_forward * 2000.0f,
+					  TraceIgnore::Nothing, m_nearestFriend, &tr);
 
-  for (const auto &client : g_clients) {
-    if (client.index < 0)
-      continue;
+			if (!FNullEnt(tr.pHit) && tr.pHit != m_myself)
+				m_lookAt = GetEntityOrigin(tr.pHit);
+			else
+				m_lookAt = tr.vecEndPos;
+		}
 
-    if (IsValidBot(client.index))
-      continue;
+		m_pauseTime = engine->GetTime() + crandomfloat(2.0f, 7.0f);
+		if (m_currentWeapon == Weapon::Knife)
+			SelectBestWeapon();
 
-    numHumans++;
-    PLAYER_CNX_STATS(client.ent, &ping, &loss);
+		return;
+	}
 
-    if (!ping || ping > 150)
-      ping = crandomint(5, 50);
+	const float time2 = engine->GetTime();
+	if (m_pauseTime > time2)
+		return;
 
-    averagePing += ping;
-  }
+	if (m_isSlowThink)
+	{
+		if (chanceof(m_senseChance)) // who's footsteps is this or fire sounds?
+		{
+			float maxDist;
+			for (const auto &client : g_clients)
+			{
+				if (FNullEnt(client.ent))
+					continue;
 
-  if (numHumans)
-    averagePing /= numHumans;
-  else
-    averagePing = crandomint(30, 60);
+				// we can see our friends in radar... let bots act like that.
+				if (client.team == m_team)
+					continue;
 
-  int botPing =
-      m_basePingLevel +
-      crandomint(averagePing - averagePing / 5, averagePing + averagePing / 5) +
-      crandomint(m_difficulty + 3, m_difficulty + 6);
-  if (botPing < 9)
-    botPing = crandomint(9, 19);
-  else if (botPing > 133)
-    botPing = crandomint(99, 119);
+				if (!(client.flags & CFLAG_USED))
+					continue;
 
-  int j;
-  for (j = 0; j < 2; j++) {
-    for (m_pingOffset[j] = 0; m_pingOffset[j] < 4; m_pingOffset[j]++) {
-      if (!((botPing - m_pingOffset[j]) % 4)) {
-        m_ping[j] = (botPing - m_pingOffset[j]) / 4;
-        break;
-      }
-    }
-  }
+				if (!(client.flags & CFLAG_ALIVE))
+					continue;
 
-  m_ping[2] = botPing;
+				if (client.ent->v.flags & FL_NOTARGET)
+					continue;
+
+				maxDist = 1280.0f;
+				if (!IsAttacking(client.ent))
+				{
+					if ((client.ent->v.flags & FL_DUCKING))
+						continue;
+
+					if (client.ent->v.speed < client.ent->v.maxspeed * 0.66f)
+						continue;
+
+					maxDist = 768.0f;
+				}
+
+				if (((pev->origin + pev->velocity) -
+					 (client.ent->v.origin + client.ent->v.velocity))
+						.GetLengthSquared() > squaredf(maxDist))
+					continue;
+
+				if (m_skill > (m_personality == Personality::Rusher ? 30 : 10))
+					SelectBestWeapon();
+
+				m_pauseTime = time2 + crandomfloat(2.0f, 7.0f);
+				m_lookAt = client.ent->v.origin + client.ent->v.view_ofs;
+				CheckGrenadeThrow(client.ent);
+				return;
+			}
+		}
+	}
+
+	if (m_searchTime > time2)
+	{
+		if (m_navNode.HasNext())
+		{
+			const Path *next = g_waypoint->GetPath(m_navNode.Next());
+			if (next)
+				m_lookAt = next->origin + pev->view_ofs;
+		}
+
+		return;
+	}
+
+	const Vector nextFrame = EyePosition() + pev->velocity;
+	Vector selectRandom;
+	Vector bestLookPos = nextFrame;
+	bestLookPos.x += crandomfloat(-1024.0f, 1024.0f);
+	bestLookPos.y += crandomfloat(-1024.0f, 1024.0f);
+	bestLookPos.z += crandomfloat(-256.0f, 256.0f);
+
+	const int16_t index = g_waypoint->FindNearest(bestLookPos, 999999.0f);
+	if (IsValidWaypoint(index) && m_knownWaypointIndex[0] != index &&
+		m_knownWaypointIndex[1] != index && m_knownWaypointIndex[2] != index &&
+		m_knownWaypointIndex[3] != index && m_knownWaypointIndex[4] != index &&
+		m_knownWaypointIndex[5] != index)
+	{
+		const Path *pointer = g_waypoint->GetPath(index);
+		if (pointer)
+		{
+			const Vector waypointOrigin = pointer->origin;
+			const float waypointRadius = static_cast<float>(pointer->radius);
+			selectRandom.x =
+				waypointOrigin.x + crandomfloat(-waypointRadius, waypointRadius);
+			selectRandom.y =
+				waypointOrigin.y + crandomfloat(-waypointRadius, waypointRadius);
+			selectRandom.z = waypointOrigin.z + pev->view_ofs.z;
+			m_knownWaypointIndex[0] = index;
+			m_knownWaypointIndex[1] = m_knownWaypointIndex[0];
+			m_knownWaypointIndex[2] = m_knownWaypointIndex[1];
+			m_knownWaypointIndex[3] = m_knownWaypointIndex[2];
+			m_knownWaypointIndex[4] = m_knownWaypointIndex[3];
+			m_knownWaypointIndex[5] = m_knownWaypointIndex[4];
+		}
+	}
+
+	if ((pev->origin - selectRandom).GetLengthSquared() > squaredf(512.0f) &&
+		IsVisible(selectRandom, m_myself))
+	{
+		m_lookAt = selectRandom;
+		m_pauseTime = time2 + crandomfloat(1.05f, 1.45f);
+	}
+
+	m_searchTime = time2 + crandomfloat(0.2f, 0.3f);
 }
 
-void Bot::MoveAction(void) {
-  const float time = engine->GetTime();
-  if (IsLadderJumpNoInputActive(time)) {
-    m_buttons = 0;
-    m_moveSpeed = 0.0f;
-    m_strafeSpeed = 0.0f;
-    return;
-  }
+void Bot::CalculatePing(void)
+{
+	extern ConVar ebot_ping;
+	if (!ebot_ping.GetBool())
+		return;
 
-  if (m_buttons & IN_JUMP)
-    m_jumpTime = time;
+	// save cpu power if no one is lookin' at scoreboard...
+	if (g_fakePingUpdate < engine->GetTime())
+		return;
 
-  const bool enemyInKnifeReach =
-      m_isZombieBot && m_hasEnemiesNear && !FNullEnt(m_nearestEnemy) &&
-      (pev->origin - m_enemyOrigin).GetLengthSquared2D() < squaredf(64.0f) &&
-      cabsf(pev->origin.z - m_enemyOrigin.z) < 72.0f;
+	int averagePing = 0;
+	int numHumans = 0;
+	int ping, loss;
 
-  if (m_jumpTime + 2.0f > time && !IsOnLadder()) {
-    if (!IsOnFloor() && !IsInWater() && !IsOnLadder()) {
-      pev->flags |= FL_DUCKING;
-      m_buttons |= IN_DUCK;
-    }
-  } else {
-    if (IsInWater()) {
-      if (InFieldOfView(m_destOrigin - EyePosition()) > 90.0f)
-        m_buttons |= IN_BACK;
-      else
-        m_buttons |= IN_FORWARD;
+	for (const auto &client : g_clients)
+	{
+		if (client.index < 0)
+			continue;
 
-      if (m_moveAngles.x > 60.0f)
-        m_buttons |= IN_DUCK;
-      else if (m_moveAngles.x < -60.0f)
-        m_buttons |= IN_JUMP;
-    } else if (IsOnLadder()) {
-      if (m_isZombieBot && m_hasEnemiesNear && !enemyInKnifeReach) {
-        m_buttons &= ~(IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
-        m_buttons |= IN_FORWARD;
-        m_strafeSpeed = 0.0f;
-      } else if (InFieldOfView(m_destOrigin - EyePosition()) > 90.0f)
-        m_buttons |= IN_BACK;
-      else
-        m_buttons |= IN_FORWARD;
-    } else {
-      if (m_moveSpeed > 0.0f)
-        m_buttons |= IN_FORWARD;
-      else if (m_moveSpeed < 0.0f)
-        m_buttons |= IN_BACK;
+		if (IsValidBot(client.index))
+			continue;
 
-      if (m_strafeSpeed > 0.0f)
-        m_buttons |= IN_MOVERIGHT;
-      else if (m_strafeSpeed < 0.0f)
-        m_buttons |= IN_MOVELEFT;
-    }
+		numHumans++;
+		PLAYER_CNX_STATS(client.ent, &ping, &loss);
 
-    if (m_duckTime > engine->GetTime())
-      m_buttons |= IN_DUCK;
-  }
+		if (!ping || ping > 150)
+			ping = crandomint(5, 50);
 
-  if (m_zombieBoostDuckUntil > time) {
-    m_buttons = IN_DUCK;
-    m_moveSpeed = 0.0f;
-    m_strafeSpeed = 0.0f;
-  }
+		averagePing += ping;
+	}
+
+	if (numHumans)
+		averagePing /= numHumans;
+	else
+		averagePing = crandomint(30, 60);
+
+	int botPing =
+		m_basePingLevel +
+		crandomint(averagePing - averagePing / 5, averagePing + averagePing / 5) +
+		crandomint(m_difficulty + 3, m_difficulty + 6);
+	if (botPing < 9)
+		botPing = crandomint(9, 19);
+	else if (botPing > 133)
+		botPing = crandomint(99, 119);
+
+	int j;
+	for (j = 0; j < 2; j++)
+	{
+		for (m_pingOffset[j] = 0; m_pingOffset[j] < 4; m_pingOffset[j]++)
+		{
+			if (!((botPing - m_pingOffset[j]) % 4))
+			{
+				m_ping[j] = (botPing - m_pingOffset[j]) / 4;
+				break;
+			}
+		}
+	}
+
+	m_ping[2] = botPing;
 }
 
-void Bot::DebugModeMsg(void) {
-  if (!ebot_debug.GetBool())
-    return;
+void Bot::MoveAction(void)
+{
+	BotPerf::Scope perfScope(BotPerf::Metric::MoveAction, this, 1);
+	const float time = engine->GetTime();
+	if (IsLadderJumpNoInputActive(time))
+	{
+		m_buttons = 0;
+		m_moveSpeed = 0.0f;
+		m_strafeSpeed = 0.0f;
+		return;
+	}
 
-  static float timeDebugUpdate = 0.0f;
-  static int16_t index{-1}, goal{-1};
-  static Process processID{Process::Default},
-      rememberedProcessID{Process::Default};
-  static edict_t *mi{g_hostEntity};
-  for (const auto &player : g_clients) {
-    mi = player.ent;
-    if (!IsValidPlayer(mi))
-      continue;
+	if (m_buttons & IN_JUMP)
+		m_jumpTime = time;
 
-    if (IsValidBot(mi))
-      continue;
+	const bool enemyInKnifeReach =
+		m_isZombieBot && m_hasEnemiesNear && !FNullEnt(m_nearestEnemy) &&
+		(pev->origin - m_enemyOrigin).GetLengthSquared2D() < squaredf(64.0f) &&
+		cabsf(pev->origin.z - m_enemyOrigin.z) < 72.0f;
 
-    if (mi->v.iuser2 != m_index + 1)
-      continue;
+	if (m_jumpTime + 2.0f > time && !IsOnLadder())
+	{
+		if (!IsOnFloor() && !IsInWater() && !IsOnLadder())
+		{
+			pev->flags |= FL_DUCKING;
+			m_buttons |= IN_DUCK;
+		}
+	}
+	else
+	{
+		if (IsInWater())
+		{
+			if (InFieldOfView(m_destOrigin - EyePosition()) > 90.0f)
+				m_buttons |= IN_BACK;
+			else
+				m_buttons |= IN_FORWARD;
 
-    if (timeDebugUpdate < engine->GetTime()) {
-      if (!FNullEnt(g_helicopter)) {
-        const Vector center = GetBoxOrigin(g_helicopter);
-        extern ConVar ebot_helicopter_width;
-        MakeVectors(g_helicopter->v.angles);
-        const Vector right =
-            center + g_pGlobals->v_right * ebot_helicopter_width.GetFloat();
-        const Vector left =
-            center - g_pGlobals->v_right * ebot_helicopter_width.GetFloat();
-        const Color col = Color(255, 0, 255, 255);
-        engine->DrawLine(mi, center, right, col, 5, 0, 0, 10);
-        engine->DrawLine(mi, center, left, col, 5, 0, 0, 10);
-      }
+			if (m_moveAngles.x > 60.0f)
+				m_buttons |= IN_DUCK;
+			else if (m_moveAngles.x < -60.0f)
+				m_buttons |= IN_JUMP;
+		}
+		else if (IsOnLadder())
+		{
+			if (m_isZombieBot && m_hasEnemiesNear && !enemyInKnifeReach)
+			{
+				m_buttons &= ~(IN_BACK | IN_MOVELEFT | IN_MOVERIGHT);
+				m_buttons |= IN_FORWARD;
+				m_strafeSpeed = 0.0f;
+			}
+			else if (InFieldOfView(m_destOrigin - EyePosition()) > 90.0f)
+				m_buttons |= IN_BACK;
+			else
+				m_buttons |= IN_FORWARD;
+		}
+		else
+		{
+			if (m_moveSpeed > 0.0f)
+				m_buttons |= IN_FORWARD;
+			else if (m_moveSpeed < 0.0f)
+				m_buttons |= IN_BACK;
 
-      processID = m_currentProcess;
-      index = m_currentWaypointIndex;
-      goal = m_currentGoalIndex;
+			if (m_strafeSpeed > 0.0f)
+				m_buttons |= IN_MOVERIGHT;
+			else if (m_strafeSpeed < 0.0f)
+				m_buttons |= IN_MOVELEFT;
+		}
 
-      char processName[80];
-      if (m_waitForLeaveWaypoint && m_currentProcess == Process::Default)
-        snprintf(processName, sizeof(processName), "%s", "WAIT");
-      else
-        snprintf(processName, sizeof(processName), "%s", GetProcessName(m_currentProcess));
+		if (m_duckTime > engine->GetTime())
+			m_buttons |= IN_DUCK;
+	}
 
-      char rememberedProcessName[80];
-      snprintf(rememberedProcessName, sizeof(rememberedProcessName), "%s", GetProcessName(m_rememberedProcess));
+	if (m_zombieBoostDuckUntil > time)
+	{
+		m_buttons = IN_DUCK;
+		m_moveSpeed = 0.0f;
+		m_strafeSpeed = 0.0f;
+	}
+}
 
-      char weaponName[80], botType[32];
-      char enemyName[80], friendName[80];
-      char buttonsName[256];
-      buttonsName[0] = '\0';
-      int buttonsLen = 0;
-      const uint16_t activeButtons = m_oldButtons;
-      auto appendButtonName = [&](const uint16_t flag, const char *name) {
-        if (!(activeButtons & flag))
-          return;
+void Bot::DebugModeMsg(void)
+{
+	if (!ebot_debug.GetBool())
+		return;
 
-        const int remainingChars =
-            static_cast<int>(sizeof(buttonsName)) - buttonsLen;
-        if (remainingChars <= 1)
-          return;
+	static float timeDebugUpdate = 0.0f;
+	static int16_t index{-1}, goal{-1};
+	static Process processID{Process::Default},
+		rememberedProcessID{Process::Default};
+	static edict_t *mi{g_hostEntity};
+	for (const auto &player : g_clients)
+	{
+		mi = player.ent;
+		if (!IsValidPlayer(mi))
+			continue;
 
-        const int writtenChars =
-            snprintf(buttonsName + buttonsLen, remainingChars, "%s%s",
-                     buttonsLen ? " | " : "", name);
-        if (writtenChars > 0) {
-          if (writtenChars >= remainingChars)
-            buttonsLen = static_cast<int>(sizeof(buttonsName)) - 1;
-          else
-            buttonsLen += writtenChars;
-        }
-      };
+		if (IsValidBot(mi))
+			continue;
 
-      if (IsAlive(m_nearestEntity) && m_entityDistance < m_enemyDistance)
-        snprintf(enemyName, sizeof(enemyName), "%s", GetEntityName(m_nearestEntity));
-      else if (IsAlive(m_nearestEnemy))
-        snprintf(enemyName, sizeof(enemyName), "%s", GetEntityName(m_nearestEnemy));
-      else
-        snprintf(enemyName, sizeof(enemyName), "%s", GetEntityName(nullptr));
+		if (mi->v.iuser2 != m_index + 1)
+			continue;
 
-      if (IsAlive(m_nearestFriend))
-        snprintf(friendName, sizeof(friendName), "%s", GetEntityName(m_nearestFriend));
-      else
-        snprintf(friendName, sizeof(friendName), "%s", GetEntityName(nullptr));
+		if (timeDebugUpdate < engine->GetTime())
+		{
+			if (!FNullEnt(g_helicopter))
+			{
+				const Vector center = GetBoxOrigin(g_helicopter);
+				extern ConVar ebot_helicopter_width;
+				MakeVectors(g_helicopter->v.angles);
+				const Vector right =
+					center + g_pGlobals->v_right * ebot_helicopter_width.GetFloat();
+				const Vector left =
+					center - g_pGlobals->v_right * ebot_helicopter_width.GetFloat();
+				const Color col = Color(255, 0, 255, 255);
+				engine->DrawLine(mi, center, right, col, 5, 0, 0, 10);
+				engine->DrawLine(mi, center, left, col, 5, 0, 0, 10);
+			}
 
-      char weaponCount = 0;
-      WeaponSelect *selectTab = &g_weaponSelect[0];
-      while (m_currentWeapon != selectTab[weaponCount].id &&
-             weaponCount < Const_NumWeapons)
-        weaponCount++;
+			processID = m_currentProcess;
+			index = m_currentWaypointIndex;
+			goal = m_currentGoalIndex;
 
-      // set the bot type
-      snprintf(botType, sizeof(botType), "%s%s%s",
-              m_personality == Personality::Rusher ? "Rusher" : "",
-              m_personality == Personality::Careful ? "Careful" : "",
-              m_personality == Personality::Normal ? "Normal" : "");
+			char processName[80];
+			if (m_waitForLeaveWaypoint && m_currentProcess == Process::Default)
+				snprintf(processName, sizeof(processName), "%s", "WAIT");
+			else
+				snprintf(processName, sizeof(processName), "%s", GetProcessName(m_currentProcess));
 
-      if (weaponCount >= Const_NumWeapons) {
-        // prevent printing unknown message from known weapons
-        switch (m_currentWeapon) {
-        case Weapon::HeGrenade: {
-          snprintf(weaponName, sizeof(weaponName), "weapon_hegrenade");
-          break;
-        }
-        case Weapon::FbGrenade: {
-          snprintf(weaponName, sizeof(weaponName), "weapon_flashbang");
-          break;
-        }
-        case Weapon::SmGrenade: {
-          snprintf(weaponName, sizeof(weaponName), "weapon_smokegrenade");
-          break;
-        }
-        case Weapon::C4: {
-          snprintf(weaponName, sizeof(weaponName), "weapon_c4");
-          break;
-        }
-        default:
-          snprintf(weaponName, sizeof(weaponName), "Unknown! (%d)", m_currentWeapon);
-        }
-      } else
-        snprintf(weaponName, sizeof(weaponName), "%s", selectTab[weaponCount].weaponName);
+			char rememberedProcessName[80];
+			snprintf(rememberedProcessName, sizeof(rememberedProcessName), "%s", GetProcessName(m_rememberedProcess));
 
-      appendButtonName(IN_FORWARD, "IN_FORWARD");
-      appendButtonName(IN_BACK, "IN_BACK");
-      appendButtonName(IN_MOVELEFT, "IN_MOVELEFT");
-      appendButtonName(IN_MOVERIGHT, "IN_MOVERIGHT");
-      appendButtonName(IN_JUMP, "IN_JUMP");
-      appendButtonName(IN_DUCK, "IN_DUCK");
-      appendButtonName(IN_USE, "IN_USE");
-      appendButtonName(IN_ATTACK, "IN_ATTACK");
-      appendButtonName(IN_ATTACK2, "IN_ATTACK2");
-      appendButtonName(IN_RELOAD, "IN_RELOAD");
-      appendButtonName(IN_RUN, "IN_RUN");
-      appendButtonName(IN_LEFT, "IN_LEFT");
-      appendButtonName(IN_RIGHT, "IN_RIGHT");
-      appendButtonName(IN_ALT1, "IN_ALT1");
-      appendButtonName(IN_SCORE, "IN_SCORE");
-      appendButtonName(IN_CANCEL, "IN_CANCEL");
-      if (!buttonsName[0])
-        snprintf(buttonsName, sizeof(buttonsName), "none");
+			char weaponName[80], botType[32];
+			char enemyName[80], friendName[80];
+			char buttonsName[256];
+			buttonsName[0] = '\0';
+			int buttonsLen = 0;
+			const uint16_t activeButtons = m_oldButtons;
+			auto appendButtonName = [&](const uint16_t flag, const char *name)
+			{
+				if (!(activeButtons & flag))
+					return;
 
-      float distToCurrentWp = -1.0f;
-      if (IsValidWaypoint(m_currentWaypointIndex))
-        distToCurrentWp =
-            (pev->origin - g_waypoint->GetPath(m_currentWaypointIndex)->origin)
-                .GetLength();
+				const int remainingChars =
+					static_cast<int>(sizeof(buttonsName)) - buttonsLen;
+				if (remainingChars <= 1)
+					return;
 
-      char outputBuffer[1024];
-      snprintf(outputBuffer, sizeof(outputBuffer),
-              "\n\n\n\n\n\n\n"
-              "\n %s \n Process: %s (%i) RE-Process: %s (%i) \n"
-              "Weapon: %s  Clip: %d  Ammo: %d \n"
-              "Type: %s  Total Path: %d \n"
-              "Enemy: %s  Friend: %s \n\n"
+				const int writtenChars =
+					snprintf(buttonsName + buttonsLen, remainingChars, "%s%s",
+							 buttonsLen ? " | " : "", name);
+				if (writtenChars > 0)
+				{
+					if (writtenChars >= remainingChars)
+						buttonsLen = static_cast<int>(sizeof(buttonsName)) - 1;
+					else
+						buttonsLen += writtenChars;
+				}
+			};
 
-              "Current Index: %d  Goal Index: %d  Enemy Reachable: %s \n"
-              "DistToCurrentWP: %2.f \n"
-              "Nav: %d  Next Nav: %d  Last: %d  Enemy Distance: %2.f \n"
-              "Move Speed: %2.f  Strafe Speed: %2.f  Velocity: %2.f \n"
-              "Stuck Time: %2.f  Stuck: %s \n"
-              "Buttons: %s \n",
-              GetEntityName(m_myself), processName,
-              static_cast<int>(m_currentProcess), rememberedProcessName,
-              static_cast<int>(m_rememberedProcess), &weaponName[7],
-              GetAmmoInClip(), m_ammo[g_weaponDefs[m_currentWeapon].ammo1],
-              botType, m_navNode.Length(), enemyName, friendName,
+			if (IsAlive(m_nearestEntity) && m_entityDistance < m_enemyDistance)
+				snprintf(enemyName, sizeof(enemyName), "%s", GetEntityName(m_nearestEntity));
+			else if (IsAlive(m_nearestEnemy))
+				snprintf(enemyName, sizeof(enemyName), "%s", GetEntityName(m_nearestEnemy));
+			else
+				snprintf(enemyName, sizeof(enemyName), "%s", GetEntityName(nullptr));
 
-              m_currentWaypointIndex, goal, m_isEnemyReachable ? "Yes" : "No",
-              distToCurrentWp,
-              m_navNode.IsEmpty() ? -1 : m_navNode.First(),
-              m_navNode.HasNext() ? m_navNode.Next() : -1,
-              m_navNode.IsEmpty() ? -1 : m_navNode.Last(), m_enemyDistance,
-              m_moveSpeed, m_strafeSpeed, pev->velocity.GetLength2D(),
-              m_stuckTime, m_isStuck ? "Yes" : "No", buttonsName);
+			if (IsAlive(m_nearestFriend))
+				snprintf(friendName, sizeof(friendName), "%s", GetEntityName(m_nearestFriend));
+			else
+				snprintf(friendName, sizeof(friendName), "%s", GetEntityName(nullptr));
 
-      MESSAGE_BEGIN(MSG_ONE_UNRELIABLE, SVC_TEMPENTITY, nullptr, mi);
-      WRITE_BYTE(TE_TEXTMESSAGE);
-      WRITE_BYTE(1);
-      WRITE_SHORT(FixedSigned16(-1.0f, (1 << 13)));
-      WRITE_SHORT(FixedSigned16(0.0f, (1 << 13)));
-      WRITE_BYTE(0);
-      WRITE_BYTE(m_team == Team::Counter ? 0 : 255);
-      WRITE_BYTE(100);
-      WRITE_BYTE(m_team != Team::Counter ? 0 : 255);
-      WRITE_BYTE(0);
-      WRITE_BYTE(255);
-      WRITE_BYTE(255);
-      WRITE_BYTE(255);
-      WRITE_BYTE(0);
-      WRITE_SHORT(FixedUnsigned16(0.0f, (1 << 8)));
-      WRITE_SHORT(FixedUnsigned16(0.0f, (1 << 8)));
-      WRITE_SHORT(FixedUnsigned16(1.0f, (1 << 8)));
-      WRITE_STRING(const_cast<const char *>(&outputBuffer[0]));
-      MESSAGE_END();
+			char weaponCount = 0;
+			WeaponSelect *selectTab = &g_weaponSelect[0];
+			while (m_currentWeapon != selectTab[weaponCount].id &&
+				   weaponCount < Const_NumWeapons)
+				weaponCount++;
 
-      timeDebugUpdate = engine->GetTime() + 0.6f;
-    }
+			// set the bot type
+			snprintf(botType, sizeof(botType), "%s%s%s",
+					 m_personality == Personality::Rusher ? "Rusher" : "",
+					 m_personality == Personality::Careful ? "Careful" : "",
+					 m_personality == Personality::Normal ? "Normal" : "");
 
-    if (m_hasEnemiesNear && !m_enemyOrigin.IsNull())
-      engine->DrawLine(mi, EyePosition(), m_enemyOrigin, Color(255, 0, 0, 255),
-                       10, 0, 5, 1, LINE_SIMPLE);
-    else if (m_isZombieBot && !FNullEnt(m_nearestEnemy))
-      engine->DrawLine(mi, EyePosition(), m_nearestEnemy->v.origin,
-                       Color(255, 0, 0, 255), 10, 0, 5, 1, LINE_SIMPLE);
+			if (weaponCount >= Const_NumWeapons)
+			{
+				// prevent printing unknown message from known weapons
+				switch (m_currentWeapon)
+				{
+				case Weapon::HeGrenade:
+				{
+					snprintf(weaponName, sizeof(weaponName), "weapon_hegrenade");
+					break;
+				}
+				case Weapon::FbGrenade:
+				{
+					snprintf(weaponName, sizeof(weaponName), "weapon_flashbang");
+					break;
+				}
+				case Weapon::SmGrenade:
+				{
+					snprintf(weaponName, sizeof(weaponName), "weapon_smokegrenade");
+					break;
+				}
+				case Weapon::C4:
+				{
+					snprintf(weaponName, sizeof(weaponName), "weapon_c4");
+					break;
+				}
+				default:
+					snprintf(weaponName, sizeof(weaponName), "Unknown! (%d)", m_currentWeapon);
+				}
+			}
+			else
+				snprintf(weaponName, sizeof(weaponName), "%s", selectTab[weaponCount].weaponName);
 
-    if (m_navNode.HasNext()) {
-      int16_t i;
-      for (i = 0; i < m_navNode.Length() - 1; i++)
-        engine->DrawLine(mi, g_waypoint->GetPath(m_navNode.Get(i))->origin,
-                         g_waypoint->GetPath(m_navNode.Get(i + 1))->origin,
-                         Color(255, 100, 55, 255), 15, 0, 8, 1, LINE_SIMPLE);
-    }
+			appendButtonName(IN_FORWARD, "IN_FORWARD");
+			appendButtonName(IN_BACK, "IN_BACK");
+			appendButtonName(IN_MOVELEFT, "IN_MOVELEFT");
+			appendButtonName(IN_MOVERIGHT, "IN_MOVERIGHT");
+			appendButtonName(IN_JUMP, "IN_JUMP");
+			appendButtonName(IN_DUCK, "IN_DUCK");
+			appendButtonName(IN_USE, "IN_USE");
+			appendButtonName(IN_ATTACK, "IN_ATTACK");
+			appendButtonName(IN_ATTACK2, "IN_ATTACK2");
+			appendButtonName(IN_RELOAD, "IN_RELOAD");
+			appendButtonName(IN_RUN, "IN_RUN");
+			appendButtonName(IN_LEFT, "IN_LEFT");
+			appendButtonName(IN_RIGHT, "IN_RIGHT");
+			appendButtonName(IN_ALT1, "IN_ALT1");
+			appendButtonName(IN_SCORE, "IN_SCORE");
+			appendButtonName(IN_CANCEL, "IN_CANCEL");
+			if (!buttonsName[0])
+				snprintf(buttonsName, sizeof(buttonsName), "none");
 
-    if (IsValidWaypoint(m_currentWaypointIndex)) {
-      if (m_currentTravelFlags & PATHFLAG_JUMP)
-        engine->DrawLine(mi, pev->origin, m_destOrigin, Color(255, 0, 0, 255),
-                         15, 0, 8, 1, LINE_SIMPLE);
-      else if (m_currentTravelFlags & PATHFLAG_DOUBLE)
-        engine->DrawLine(mi, pev->origin, m_destOrigin, Color(0, 0, 255, 255),
-                         15, 0, 8, 1, LINE_SIMPLE);
-      else
-        engine->DrawLine(mi, pev->origin, m_destOrigin, Color(0, 255, 0, 255),
-                         15, 0, 8, 1, LINE_SIMPLE);
+			float distToCurrentWp = -1.0f;
+			if (IsValidWaypoint(m_currentWaypointIndex))
+				distToCurrentWp =
+					(pev->origin - g_waypoint->GetPath(m_currentWaypointIndex)->origin)
+						.GetLength();
 
-      if (m_waypoint.radius > 4) {
-        const float root = static_cast<float>(m_waypoint.radius);
-        const Color &def = Color(0, 0, 255, 255);
-        engine->DrawLine(mi, m_waypoint.origin + Vector(root, root, 0.0f),
-                         m_waypoint.origin + Vector(-root, root, 0.0f), def, 5,
-                         0, 0, 10);
-        engine->DrawLine(mi, m_waypoint.origin + Vector(root, root, 0.0f),
-                         m_waypoint.origin + Vector(root, -root, 0.0f), def, 5,
-                         0, 0, 10);
-        engine->DrawLine(mi, m_waypoint.origin + Vector(-root, -root, 0.0f),
-                         m_waypoint.origin + Vector(root, -root, 0.0f), def, 5,
-                         0, 0, 10);
-        engine->DrawLine(mi, m_waypoint.origin + Vector(-root, -root, 0.0f),
-                         m_waypoint.origin + Vector(-root, root, 0.0f), def, 5,
-                         0, 0, 10);
-      }
-    }
-  }
+			char outputBuffer[1024];
+			snprintf(outputBuffer, sizeof(outputBuffer),
+					 "\n\n\n\n\n\n\n"
+					 "\n %s \n Process: %s (%i) RE-Process: %s (%i) \n"
+					 "Weapon: %s  Clip: %d  Ammo: %d \n"
+					 "Type: %s  Total Path: %d \n"
+					 "Enemy: %s  Friend: %s \n\n"
+
+					 "Current Index: %d  Goal Index: %d  Enemy Reachable: %s \n"
+					 "DistToCurrentWP: %2.f \n"
+					 "Nav: %d  Next Nav: %d  Last: %d  Enemy Distance: %2.f \n"
+					 "Move Speed: %2.f  Strafe Speed: %2.f  Velocity: %2.f \n"
+					 "Stuck Time: %2.f  Stuck: %s \n"
+					 "Buttons: %s \n",
+					 GetEntityName(m_myself), processName,
+					 static_cast<int>(m_currentProcess), rememberedProcessName,
+					 static_cast<int>(m_rememberedProcess), &weaponName[7],
+					 GetAmmoInClip(), m_ammo[g_weaponDefs[m_currentWeapon].ammo1],
+					 botType, m_navNode.Length(), enemyName, friendName,
+
+					 m_currentWaypointIndex, goal, m_isEnemyReachable ? "Yes" : "No",
+					 distToCurrentWp,
+					 m_navNode.IsEmpty() ? -1 : m_navNode.First(),
+					 m_navNode.HasNext() ? m_navNode.Next() : -1,
+					 m_navNode.IsEmpty() ? -1 : m_navNode.Last(), m_enemyDistance,
+					 m_moveSpeed, m_strafeSpeed, pev->velocity.GetLength2D(),
+					 m_stuckTime, m_isStuck ? "Yes" : "No", buttonsName);
+
+			MESSAGE_BEGIN(MSG_ONE_UNRELIABLE, SVC_TEMPENTITY, nullptr, mi);
+			WRITE_BYTE(TE_TEXTMESSAGE);
+			WRITE_BYTE(1);
+			WRITE_SHORT(FixedSigned16(-1.0f, (1 << 13)));
+			WRITE_SHORT(FixedSigned16(0.0f, (1 << 13)));
+			WRITE_BYTE(0);
+			WRITE_BYTE(m_team == Team::Counter ? 0 : 255);
+			WRITE_BYTE(100);
+			WRITE_BYTE(m_team != Team::Counter ? 0 : 255);
+			WRITE_BYTE(0);
+			WRITE_BYTE(255);
+			WRITE_BYTE(255);
+			WRITE_BYTE(255);
+			WRITE_BYTE(0);
+			WRITE_SHORT(FixedUnsigned16(0.0f, (1 << 8)));
+			WRITE_SHORT(FixedUnsigned16(0.0f, (1 << 8)));
+			WRITE_SHORT(FixedUnsigned16(1.0f, (1 << 8)));
+			WRITE_STRING(const_cast<const char *>(&outputBuffer[0]));
+			MESSAGE_END();
+
+			timeDebugUpdate = engine->GetTime() + 0.6f;
+		}
+
+		if (m_hasEnemiesNear && !m_enemyOrigin.IsNull())
+			engine->DrawLine(mi, EyePosition(), m_enemyOrigin, Color(255, 0, 0, 255),
+							 10, 0, 5, 1, LINE_SIMPLE);
+		else if (m_isZombieBot && !FNullEnt(m_nearestEnemy))
+			engine->DrawLine(mi, EyePosition(), m_nearestEnemy->v.origin,
+							 Color(255, 0, 0, 255), 10, 0, 5, 1, LINE_SIMPLE);
+
+		if (m_navNode.HasNext())
+		{
+			int16_t i;
+			for (i = 0; i < m_navNode.Length() - 1; i++)
+				engine->DrawLine(mi, g_waypoint->GetPath(m_navNode.Get(i))->origin,
+								 g_waypoint->GetPath(m_navNode.Get(i + 1))->origin,
+								 Color(255, 100, 55, 255), 15, 0, 8, 1, LINE_SIMPLE);
+		}
+
+		if (IsValidWaypoint(m_currentWaypointIndex))
+		{
+			if (m_currentTravelFlags & PATHFLAG_JUMP)
+				engine->DrawLine(mi, pev->origin, m_destOrigin, Color(255, 0, 0, 255),
+								 15, 0, 8, 1, LINE_SIMPLE);
+			else if (m_currentTravelFlags & PATHFLAG_DOUBLE)
+				engine->DrawLine(mi, pev->origin, m_destOrigin, Color(0, 0, 255, 255),
+								 15, 0, 8, 1, LINE_SIMPLE);
+			else
+				engine->DrawLine(mi, pev->origin, m_destOrigin, Color(0, 255, 0, 255),
+								 15, 0, 8, 1, LINE_SIMPLE);
+
+			if (m_waypoint.radius > 4)
+			{
+				const float root = static_cast<float>(m_waypoint.radius);
+				const Color &def = Color(0, 0, 255, 255);
+				engine->DrawLine(mi, m_waypoint.origin + Vector(root, root, 0.0f),
+								 m_waypoint.origin + Vector(-root, root, 0.0f), def, 5,
+								 0, 0, 10);
+				engine->DrawLine(mi, m_waypoint.origin + Vector(root, root, 0.0f),
+								 m_waypoint.origin + Vector(root, -root, 0.0f), def, 5,
+								 0, 0, 10);
+				engine->DrawLine(mi, m_waypoint.origin + Vector(-root, -root, 0.0f),
+								 m_waypoint.origin + Vector(root, -root, 0.0f), def, 5,
+								 0, 0, 10);
+				engine->DrawLine(mi, m_waypoint.origin + Vector(-root, -root, 0.0f),
+								 m_waypoint.origin + Vector(-root, root, 0.0f), def, 5,
+								 0, 0, 10);
+			}
+		}
+	}
 }
 
 // this function gets called by network message handler, when screenfade message
 // get's send it's used to make bot blind froumd the grenade
-void Bot::TakeBlinded(const Vector &fade, const int alpha) {
-  if (fade.x != 255 || fade.y != 255 || fade.z != 255 || alpha <= 170)
-    return;
+void Bot::TakeBlinded(const Vector &fade, const int alpha)
+{
+	if (fade.x != 255 || fade.y != 255 || fade.z != 255 || alpha <= 170)
+		return;
 
-  SetProcess(Process::Blind, "i'm blind", false,
-             engine->GetTime() + crandomfloat(3.2f, 6.4f));
+	SetProcess(Process::Blind, "i'm blind", false,
+			   engine->GetTime() + crandomfloat(3.2f, 6.4f));
 }
 
 void Bot::ScheduleHealthMultiplier(void)
 {
-    m_healthMultiplierTime = engine->GetTime() + 0.5f;
+	m_healthMultiplierTime = engine->GetTime() + 0.5f;
 }
 
 void Bot::ApplyPendingHealthMultiplier(const float time)
 {
-    if (m_healthMultiplierTime <= 0.0f || m_healthMultiplierTime > time)
-        return;
+	if (m_healthMultiplierTime <= 0.0f || m_healthMultiplierTime > time)
+		return;
 
-    m_healthMultiplierTime = 0.0f;
+	m_healthMultiplierTime = 0.0f;
 
-    if (!pev || !m_isAlive || !IsAlive(m_myself) || !m_isZombieBot)
-    {
-        return;
-    }
+	if (!pev || !m_isAlive || !IsAlive(m_myself) || !m_isZombieBot)
+	{
+		return;
+	}
 
-    const float multiplier = cmaxf(ebot_zombie_hp_multiplier.GetFloat(), 0.0f);
-    const float currentHealth = pev->health;
-    const float newHealth = currentHealth * multiplier;
+	const float multiplier = cmaxf(ebot_zombie_hp_multiplier.GetFloat(), 0.0f);
+	const float currentHealth = pev->health;
+	const float newHealth = currentHealth * multiplier;
 
-    pev->health = newHealth;
+	pev->health = newHealth;
 }
 
+Vector Bot::CheckToss(const Vector &start, const Vector &stop)
+{
+	Vector end = stop - pev->velocity;
+	end.z -= 15.0f;
 
-Vector Bot::CheckToss(const Vector &start, const Vector &stop) {
-  Vector end = stop - pev->velocity;
-  end.z -= 15.0f;
+	if (cabsf(end.z - start.z) > 500.0f)
+		return nullvec;
 
-  if (cabsf(end.z - start.z) > 500.0f)
-    return nullvec;
+	TraceResult tr;
+	Vector midPoint = start + (end - start) * 0.5f;
+	TraceHull(midPoint, midPoint + Vector(0.0f, 0.0f, 500.0f),
+			  TraceIgnore::Nothing, head_hull, m_myself, &tr);
 
-  TraceResult tr;
-  Vector midPoint = start + (end - start) * 0.5f;
-  TraceHull(midPoint, midPoint + Vector(0.0f, 0.0f, 500.0f),
-            TraceIgnore::Nothing, head_hull, m_myself, &tr);
+	if (tr.flFraction < 1.0f && !FNullEnt(tr.pHit))
+	{
+		midPoint = tr.vecEndPos;
+		midPoint.z = tr.pHit->v.absmin.z - 1.0f;
+	}
 
-  if (tr.flFraction < 1.0f && !FNullEnt(tr.pHit)) {
-    midPoint = tr.vecEndPos;
-    midPoint.z = tr.pHit->v.absmin.z - 1.0f;
-  }
+	if (midPoint.z < start.z || midPoint.z < end.z)
+		return nullvec;
 
-  if (midPoint.z < start.z || midPoint.z < end.z)
-    return nullvec;
+	const float gravity = engine->GetGravity() * 0.55f;
+	const float timeOne = csqrtf((midPoint.z - start.z) / (0.5f * gravity));
+	if (timeOne < 0.1f)
+		return nullvec;
 
-  const float gravity = engine->GetGravity() * 0.55f;
-  const float timeOne = csqrtf((midPoint.z - start.z) / (0.5f * gravity));
-  if (timeOne < 0.1f)
-    return nullvec;
+	Vector velocity = (end - start) /
+					  (timeOne + csqrtf((midPoint.z - end.z) / (0.5f * gravity)));
+	velocity.z = gravity * timeOne;
 
-  Vector velocity = (end - start) /
-                    (timeOne + csqrtf((midPoint.z - end.z) / (0.5f * gravity)));
-  velocity.z = gravity * timeOne;
+	Vector apex = start + velocity * timeOne;
+	apex.z = midPoint.z;
 
-  Vector apex = start + velocity * timeOne;
-  apex.z = midPoint.z;
+	TraceHull(start, apex, TraceIgnore::Nothing, head_hull, m_myself, &tr);
+	if (tr.flFraction < 1.0f || tr.fAllSolid)
+		return nullvec;
 
-  TraceHull(start, apex, TraceIgnore::Nothing, head_hull, m_myself, &tr);
-  if (tr.flFraction < 1.0f || tr.fAllSolid)
-    return nullvec;
+	TraceHull(end, apex, TraceIgnore::Monsters, head_hull, m_myself, &tr);
+	if (tr.flFraction < 1.0f)
+	{
+		if (-(tr.vecPlaneNormal | (apex - end).Normalize()) > 0.75f ||
+			tr.flFraction < 0.8f)
+			return nullvec;
+	}
 
-  TraceHull(end, apex, TraceIgnore::Monsters, head_hull, m_myself, &tr);
-  if (tr.flFraction < 1.0f) {
-    if (-(tr.vecPlaneNormal | (apex - end).Normalize()) > 0.75f ||
-        tr.flFraction < 0.8f)
-      return nullvec;
-  }
-
-  constexpr float botJumpZVelocityScale = 0.67f;
-  velocity.z *= botJumpZVelocityScale;
-  return velocity * 0.777f;
+	constexpr float botJumpZVelocityScale = 0.67f;
+	velocity.z *= botJumpZVelocityScale;
+	return velocity * 0.777f;
 }
 
-Vector Bot::CheckThrow(const Vector &start, const Vector &end) {
-  Vector velocity = end - start;
-  float time = velocity.GetLength() * 0.00512820512f;
-  if (time < 0.01f)
-    return nullvec;
+Vector Bot::CheckThrow(const Vector &start, const Vector &end)
+{
+	Vector velocity = end - start;
+	float time = velocity.GetLength() * 0.00512820512f;
+	if (time < 0.01f)
+		return nullvec;
 
-  if (time > 2.0f)
-    time = 1.2f;
+	if (time > 2.0f)
+		time = 1.2f;
 
-  const float gravity = engine->GetGravity() * 0.55f;
-  const float half = time * 0.5f;
+	const float gravity = engine->GetGravity() * 0.55f;
+	const float half = time * 0.5f;
 
-  velocity = velocity * (1.0f / time);
-  velocity.z += gravity * half * half;
+	velocity = velocity * (1.0f / time);
+	velocity.z += gravity * half * half;
 
-  Vector apex = start + (end - start) * 0.5f;
-  apex.z += 0.5f * gravity * half;
+	Vector apex = start + (end - start) * 0.5f;
+	apex.z += 0.5f * gravity * half;
 
-  TraceResult tr;
-  TraceHull(start, apex, TraceIgnore::Nothing, head_hull, m_myself, &tr);
-  if (tr.flFraction < 1.0f)
-    return nullvec;
+	TraceResult tr;
+	TraceHull(start, apex, TraceIgnore::Nothing, head_hull, m_myself, &tr);
+	if (tr.flFraction < 1.0f)
+		return nullvec;
 
-  TraceHull(end, apex, TraceIgnore::Monsters, head_hull, m_myself, &tr);
-  if (tr.flFraction < 1.0f || tr.fAllSolid) {
-    if (-(tr.vecPlaneNormal | (apex - end).Normalize()) > 0.75f ||
-        tr.flFraction < 0.8f)
-      return nullvec;
-  }
+	TraceHull(end, apex, TraceIgnore::Monsters, head_hull, m_myself, &tr);
+	if (tr.flFraction < 1.0f || tr.fAllSolid)
+	{
+		if (-(tr.vecPlaneNormal | (apex - end).Normalize()) > 0.75f ||
+			tr.flFraction < 0.8f)
+			return nullvec;
+	}
 
-  constexpr float botJumpZVelocityScale = 0.67f;
-  velocity.z *= botJumpZVelocityScale;
-  return velocity * 0.7793f;
+	constexpr float botJumpZVelocityScale = 0.67f;
+	velocity.z *= botJumpZVelocityScale;
+	return velocity * 0.7793f;
 }
 
-Vector Bot::CheckBotToss(const Vector &start, const Vector &stop) {
-  const Vector end = stop;
+Vector Bot::CheckBotToss(const Vector &start, const Vector &stop)
+{
+	const Vector end = stop;
 
-  if (cabsf(end.z - start.z) > 500.0f)
-    return nullvec;
+	if (cabsf(end.z - start.z) > 500.0f)
+		return nullvec;
 
-  float gravityFactor = pev->gravity;
-  if (Math::FltZero(gravityFactor) || gravityFactor < 0.0f)
-    gravityFactor = 1.0f;
+	float gravityFactor = pev->gravity;
+	if (Math::FltZero(gravityFactor) || gravityFactor < 0.0f)
+		gravityFactor = 1.0f;
 
-  const float gravity = engine->GetGravity() * gravityFactor;
-  if (gravity <= 0.0f)
-    return nullvec;
+	const float gravity = engine->GetGravity() * gravityFactor;
+	if (gravity <= 0.0f)
+		return nullvec;
 
-  TraceResult tr;
-  const Vector delta = end - start;
-  const float distance2D = csqrtf(delta.x * delta.x + delta.y * delta.y);
-  Vector midPoint = start + delta * 0.5f;
-  const float apexExtra =
-      cclampf(distance2D * 0.35f + cmaxf(0.0f, end.z - start.z) * 0.5f,
-              64.0f, 256.0f);
-  midPoint.z = cmaxf(start.z, end.z) + apexExtra;
+	TraceResult tr;
+	const Vector delta = end - start;
+	const float distance2D = csqrtf(delta.x * delta.x + delta.y * delta.y);
+	Vector midPoint = start + delta * 0.5f;
+	const float apexExtra =
+		cclampf(distance2D * 0.35f + cmaxf(0.0f, end.z - start.z) * 0.5f,
+				64.0f, 256.0f);
+	midPoint.z = cmaxf(start.z, end.z) + apexExtra;
 
-  const Vector midPointBase =
-      Vector(midPoint.x, midPoint.y, cmaxf(start.z, end.z));
-  TraceHull(midPointBase, midPoint,
-            TraceIgnore::Monsters, head_hull, m_myself, &tr);
+	const Vector midPointBase =
+		Vector(midPoint.x, midPoint.y, cmaxf(start.z, end.z));
+	TraceHull(midPointBase, midPoint,
+			  TraceIgnore::Monsters, head_hull, m_myself, &tr);
 
-  if (tr.flFraction < 1.0f && !FNullEnt(tr.pHit)) {
-    midPoint = tr.vecEndPos;
-    midPoint.z = tr.pHit->v.absmin.z - 1.0f;
-  }
+	if (tr.flFraction < 1.0f && !FNullEnt(tr.pHit))
+	{
+		midPoint = tr.vecEndPos;
+		midPoint.z = tr.pHit->v.absmin.z - 1.0f;
+	}
 
-  if (midPoint.z < start.z || midPoint.z < end.z)
-    return nullvec;
+	if (midPoint.z < start.z || midPoint.z < end.z)
+		return nullvec;
 
-  const float timeOne = csqrtf((2.0f * (midPoint.z - start.z)) / gravity);
-  if (timeOne < 0.1f)
-    return nullvec;
+	const float timeOne = csqrtf((2.0f * (midPoint.z - start.z)) / gravity);
+	if (timeOne < 0.1f)
+		return nullvec;
 
-  const float timeTwo = csqrtf((2.0f * (midPoint.z - end.z)) / gravity);
-  if (timeTwo < 0.01f)
-    return nullvec;
+	const float timeTwo = csqrtf((2.0f * (midPoint.z - end.z)) / gravity);
+	if (timeTwo < 0.01f)
+		return nullvec;
 
-  Vector velocity = (end - start) / (timeOne + timeTwo);
-  velocity.z = gravity * timeOne;
+	Vector velocity = (end - start) / (timeOne + timeTwo);
+	velocity.z = gravity * timeOne;
 
-  Vector apex = start + velocity * timeOne;
-  apex.z = midPoint.z;
+	Vector apex = start + velocity * timeOne;
+	apex.z = midPoint.z;
 
-  TraceHull(start, apex, TraceIgnore::Monsters, head_hull, m_myself, &tr);
-  if (tr.flFraction < 1.0f || tr.fAllSolid)
-    return nullvec;
+	TraceHull(start, apex, TraceIgnore::Monsters, head_hull, m_myself, &tr);
+	if (tr.flFraction < 1.0f || tr.fAllSolid)
+		return nullvec;
 
-  TraceHull(end, apex, TraceIgnore::Monsters, head_hull, m_myself, &tr);
-  if (tr.flFraction < 1.0f) {
-    if (-(tr.vecPlaneNormal | (apex - end).Normalize()) > 0.75f ||
-        tr.flFraction < 0.8f)
-      return nullvec;
-  }
+	TraceHull(end, apex, TraceIgnore::Monsters, head_hull, m_myself, &tr);
+	if (tr.flFraction < 1.0f)
+	{
+		if (-(tr.vecPlaneNormal | (apex - end).Normalize()) > 0.75f ||
+			tr.flFraction < 0.8f)
+			return nullvec;
+	}
 
-  return velocity * 0.777f;
+	return velocity * 0.777f;
 }
 
-Vector Bot::CheckBotThrow(const Vector &start, const Vector &end) {
-  Vector velocity = end - start;
-  float time = velocity.GetLength() * 0.00512820512f;
-  if (time < 0.01f)
-    return nullvec;
+Vector Bot::CheckBotThrow(const Vector &start, const Vector &end)
+{
+	Vector velocity = end - start;
+	float time = velocity.GetLength() * 0.00512820512f;
+	if (time < 0.01f)
+		return nullvec;
 
-  if (time > 2.0f)
-    time = 1.2f;
+	if (time > 2.0f)
+		time = 1.2f;
 
-  float gravityFactor = pev->gravity;
-  if (Math::FltZero(gravityFactor) || gravityFactor < 0.0f)
-    gravityFactor = 1.0f;
+	float gravityFactor = pev->gravity;
+	if (Math::FltZero(gravityFactor) || gravityFactor < 0.0f)
+		gravityFactor = 1.0f;
 
-  const float gravity = engine->GetGravity() * gravityFactor;
-  if (gravity <= 0.0f)
-    return nullvec;
+	const float gravity = engine->GetGravity() * gravityFactor;
+	if (gravity <= 0.0f)
+		return nullvec;
 
-  const Vector delta = end - start;
-  velocity = delta * (1.0f / time);
-  velocity.z = delta.z / time + 0.5f * gravity * time;
+	const Vector delta = end - start;
+	velocity = delta * (1.0f / time);
+	velocity.z = delta.z / time + 0.5f * gravity * time;
 
-  const float apexTime = cclampf(velocity.z / gravity, 0.0f, time);
-  Vector apex = start + velocity * apexTime;
-  apex.z = start.z + velocity.z * apexTime -
-           0.5f * gravity * apexTime * apexTime;
+	const float apexTime = cclampf(velocity.z / gravity, 0.0f, time);
+	Vector apex = start + velocity * apexTime;
+	apex.z = start.z + velocity.z * apexTime -
+			 0.5f * gravity * apexTime * apexTime;
 
-  TraceResult tr;
-  TraceHull(start, apex, TraceIgnore::Monsters, head_hull, m_myself, &tr);
-  if (tr.flFraction < 1.0f)
-    return nullvec;
+	TraceResult tr;
+	TraceHull(start, apex, TraceIgnore::Monsters, head_hull, m_myself, &tr);
+	if (tr.flFraction < 1.0f)
+		return nullvec;
 
-  TraceHull(end, apex, TraceIgnore::Monsters, head_hull, m_myself, &tr);
-  if (tr.flFraction < 1.0f || tr.fAllSolid) {
-    if (-(tr.vecPlaneNormal | (apex - end).Normalize()) > 0.75f ||
-        tr.flFraction < 0.8f)
-      return nullvec;
-  }
+	TraceHull(end, apex, TraceIgnore::Monsters, head_hull, m_myself, &tr);
+	if (tr.flFraction < 1.0f || tr.fAllSolid)
+	{
+		if (-(tr.vecPlaneNormal | (apex - end).Normalize()) > 0.75f ||
+			tr.flFraction < 0.8f)
+			return nullvec;
+	}
 
-  return velocity * 0.7793f;
+	return velocity * 0.7793f;
 }

@@ -631,6 +631,9 @@ public:
 
   void FindPath(int16_t &srcIndex, int16_t &destIndex);
   void FindShortestPath(int16_t &srcIndex, int16_t &destIndex);
+  void BuildPath(const int16_t destIndex);
+  void BuildClosestPath(const int16_t srcIndex, const int16_t destIndex);
+  bool IsPathSearchDelayed(const int16_t destIndex);
   void FindEscapePath(int16_t &srcIndex, const Vector &dangerOrigin);
   bool FindUpcomingPathZombieThreat(Vector &threatOrigin,
                                     int16_t *threatWaypoint = nullptr);
@@ -695,6 +698,14 @@ public:
 
   Path m_waypoint{};          // current waypoint
   float m_waypointTime{0.0f}; // avg reach time
+  float m_waypointCheckTime{-1.0f}; // last slow think interval checked
+  float m_failedPathRetryTime{0.0f}; // cooldown after an unreachable goal
+  int16_t m_failedPathGoal{-1};
+  edict_t *m_failedPathEnemy{nullptr};
+  int m_failedPathTeam{0};
+  bool m_failedPathZombie{false};
+  Vector m_failedPathOrigin{nullvec};
+  Vector m_failedPathTarget{nullvec};
   PathManager m_navNode{};    // pointer to current node from path
 
   bool m_checkFall{false};                      // check bot fall
@@ -833,6 +844,7 @@ public:
   bool DefaultReq(void);
   bool PauseReq(void);
   bool DestroyBreakableReq(void);
+  bool CanLeaveBreakable(void);
   bool ThrowHEReq(void);
   bool ThrowFBReq(void);
   bool ThrowSMReq(void);

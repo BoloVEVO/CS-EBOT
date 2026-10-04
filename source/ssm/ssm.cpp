@@ -13,6 +13,10 @@ float Bot::GetCurrentStateTime(void)
 
 bool Bot::SetProcess(const Process& process, const char* debugnote, const bool rememberProcess, const float time)
 {
+	// Apply the same route/enemy checks to touch and teammate-help requests.
+	if (process == Process::DestroyBreakable && CanLeaveBreakable())
+		return false;
+
 	if (m_currentProcess != process && IsReadyForTheProcess(process))
 	{
 		const bool suppressDebug = process == Process::Pause && debugnote &&

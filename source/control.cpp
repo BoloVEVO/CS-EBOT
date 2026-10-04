@@ -894,6 +894,10 @@ void Bot::BotSpawned(void)
 	m_navNode.Clear();
 	m_currentGoalIndex = -1;
 	m_currentWaypointIndex = -1;
+	m_waypointCheckTime = -1.0f;
+	m_failedPathRetryTime = 0.0f;
+	m_failedPathGoal = -1;
+	m_failedPathEnemy = nullptr;
 	m_destOrigin = pev ? pev->origin : nullvec;
 	ClearRadioFollow();
 	ClearRadioHoldPosition();
@@ -922,6 +926,8 @@ void Bot::BotSpawned(void)
 		ScheduleHealthMultiplier();
 
 	// initialize msec value
+	m_msecInterval = time2;
+	m_msecVal = 0;
 	m_aimInterval = time2;
 	m_frameInterval = time2;
 	m_pathInterval = time2;

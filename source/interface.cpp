@@ -23,6 +23,7 @@
 //
 
 #include "../include/core.h"
+#include "../include/perf.h"
 #include "../include/radio.h"
 
 // console vars
@@ -38,22 +39,22 @@ ConVar ebot_running_on_xash("ebot_running_on_xash", "0");
 static float secondTimer{0.0f};
 static float clientInfoTimer{0.0f};
 
-static bool IsRoundEndAlertMessage(const char* message)
+static bool IsRoundEndAlertMessage(const char *message)
 {
 	if (IsNullString(message))
 		return false;
 
 	return !cstrncmp(message, "#CTs_Win", 9) ||
-		!cstrncmp(message, "#Terrorists_Win", 16) ||
-		!cstrncmp(message, "#Round_Draw", 12) ||
-		!cstrncmp(message, "#Game_Commencing", 17) ||
-		!cstrncmp(message, "#Game_will_restart_in", 22) ||
-		cstrstr(const_cast<char*>(message), const_cast<char*>("Round_End")) != nullptr ||
-		cstrstr(const_cast<char*>(message), const_cast<char*>("Game_Commencing")) != nullptr ||
-		cstrstr(const_cast<char*>(message), const_cast<char*>("Game_will_restart_in")) != nullptr;
+		   !cstrncmp(message, "#Terrorists_Win", 16) ||
+		   !cstrncmp(message, "#Round_Draw", 12) ||
+		   !cstrncmp(message, "#Game_Commencing", 17) ||
+		   !cstrncmp(message, "#Game_will_restart_in", 22) ||
+		   cstrstr(const_cast<char *>(message), const_cast<char *>("Round_End")) != nullptr ||
+		   cstrstr(const_cast<char *>(message), const_cast<char *>("Game_Commencing")) != nullptr ||
+		   cstrstr(const_cast<char *>(message), const_cast<char *>("Game_will_restart_in")) != nullptr;
 }
 
-static void AlertMessage_Hook(ALERT_TYPE /*atype*/, char* szFmt, ...)
+static void AlertMessage_Hook(ALERT_TYPE /*atype*/, char *szFmt, ...)
 {
 	if (!IsNullString(szFmt))
 	{
@@ -71,25 +72,25 @@ static void AlertMessage_Hook(ALERT_TYPE /*atype*/, char* szFmt, ...)
 	RETURN_META(MRES_IGNORED);
 }
 
-void ebotVersionMSG(edict_t* entity = nullptr)
+void ebotVersionMSG(edict_t *entity = nullptr)
 {
-	constexpr int buildVersion[4] = { PRODUCT_VERSION_DWORD };
+	constexpr int buildVersion[4] = {PRODUCT_VERSION_DWORD};
 	constexpr uint16_t bV16[4] = {static_cast<uint16_t>(buildVersion[0]), static_cast<uint16_t>(buildVersion[1]), static_cast<uint16_t>(buildVersion[2]), static_cast<uint16_t>(buildVersion[3])};
 
 	char versionData[1024];
 	snprintf(versionData, sizeof(versionData),
-		"------------------------------------------------\n"
-		"%s %s%s\n"
-		"Build: %u.%u.%u.%u\n"
-		"------------------------------------------------\n"
-		"Builded by: %s\n"
-		"URL: %s \n"
-		"Compiled: %s, %s (UTC +08:00)\n"
-		"Meta-Interface Version: %s\n"
-		"------------------------------------------------",
-		PRODUCT_NAME, PRODUCT_VERSION, PRODUCT_DEV_VERSION_FORTEST,
-		bV16[0], bV16[1], bV16[2], bV16[3],
-		PRODUCT_AUTHOR, PRODUCT_URL, __DATE__, __TIME__, META_INTERFACE_VERSION);
+			 "------------------------------------------------\n"
+			 "%s %s%s\n"
+			 "Build: %u.%u.%u.%u\n"
+			 "------------------------------------------------\n"
+			 "Builded by: %s\n"
+			 "URL: %s \n"
+			 "Compiled: %s, %s (UTC +08:00)\n"
+			 "Meta-Interface Version: %s\n"
+			 "------------------------------------------------",
+			 PRODUCT_NAME, PRODUCT_VERSION, PRODUCT_DEV_VERSION_FORTEST,
+			 bV16[0], bV16[1], bV16[2], bV16[3],
+			 PRODUCT_AUTHOR, PRODUCT_URL, __DATE__, __TIME__, META_INTERFACE_VERSION);
 
 	if (IsValidPlayer(entity))
 		ClientPrint(entity, print_console, versionData);
@@ -97,7 +98,7 @@ void ebotVersionMSG(edict_t* entity = nullptr)
 		ServerPrintNoTag(versionData);
 }
 
-int BotCommandHandler_O(edict_t* ent, const char* arg0, const char* arg1, const char* arg2, const char* arg3, const char* arg4, const char* /*&arg5*/)
+int BotCommandHandler_O(edict_t *ent, const char *arg0, const char *arg1, const char *arg2, const char *arg3, const char *arg4, const char * /*&arg5*/)
 {
 	if (!cstricmp(arg0, "addbot") || !cstricmp(arg0, "add") ||
 		!cstricmp(arg0, "addbot_hs") || !cstricmp(arg0, "addhs") ||
@@ -134,7 +135,7 @@ int BotCommandHandler_O(edict_t* ent, const char* arg0, const char* arg1, const 
 		g_botManager->KillAll();
 
 	// kick off one random bot from the played server
-	else if (!cstricmp(arg0, "kickone")  || !cstricmp(arg0, "kick"))
+	else if (!cstricmp(arg0, "kickone") || !cstricmp(arg0, "kick"))
 		g_botManager->RemoveRandom();
 
 	// fill played server with bots
@@ -144,7 +145,7 @@ int BotCommandHandler_O(edict_t* ent, const char* arg0, const char* arg1, const 
 	// swap counter-terrorist and terrorist teams
 	else if (!cstricmp(arg0, "swaptteams") || !cstricmp(arg0, "swap"))
 	{
-		for (const auto& client : g_clients)
+		for (const auto &client : g_clients)
 		{
 			if (FNullEnt(client.ent))
 				continue;
@@ -165,7 +166,7 @@ int BotCommandHandler_O(edict_t* ent, const char* arg0, const char* arg1, const 
 		if (IsNullString(arg1))
 			return 1;
 
-		edict_t* cmd = INDEXENT(catoi(arg1) - 1);
+		edict_t *cmd = INDEXENT(catoi(arg1) - 1);
 		if (IsValidBot(cmd))
 		{
 			FakeClientCommand(cmd, arg2);
@@ -179,7 +180,7 @@ int BotCommandHandler_O(edict_t* ent, const char* arg0, const char* arg1, const 
 	else if (!cstricmp(arg0, "ctime") || !cstricmp(arg0, "time"))
 	{
 		const time_t tickTime = time(nullptr);
-		const tm* localTime = localtime(&tickTime);
+		const tm *localTime = localtime(&tickTime);
 
 		char date[32];
 		strftime(date, 31, "--- Current Time: %H:%M:%S ---", localTime);
@@ -238,7 +239,7 @@ int BotCommandHandler_O(edict_t* ent, const char* arg0, const char* arg1, const 
 		ClientPrint(ent, print_console, "E-Bot Commands:");
 		ClientPrint(ent, print_console, "ebot version			- display version information");
 		ClientPrint(ent, print_console, "ebot about			  - show bot about information");
-		//ClientPrint (ent, print_console, "ebot add				- create a e-bot in current game.");
+		// ClientPrint (ent, print_console, "ebot add				- create a e-bot in current game.");
 		ClientPrint(ent, print_console, "ebot fill			   - fill the server with random e-bots");
 		ClientPrint(ent, print_console, "ebot kickall			- disconnects all e-bots from current game");
 		ClientPrint(ent, print_console, "ebot killbots		   - kills all e-bots in current game");
@@ -297,7 +298,7 @@ int BotCommandHandler_O(edict_t* ent, const char* arg0, const char* arg1, const 
 		{
 			ClientPrint(ent, print_withtag, "E-Bot health is set to %d%%", catoi(arg1));
 
-			for (const auto& bot : g_botManager->m_bots)
+			for (const auto &bot : g_botManager->m_bots)
 			{
 				if (bot && bot->pev)
 					bot->pev->health = cabsf(catof(arg1));
@@ -314,7 +315,7 @@ int BotCommandHandler_O(edict_t* ent, const char* arg0, const char* arg1, const 
 			const float gravity = cabsf(catof(arg1));
 			ClientPrint(ent, print_withtag, "E-Bot gravity is set to %d%%", gravity);
 
-			for (const auto& bot : g_botManager->m_bots)
+			for (const auto &bot : g_botManager->m_bots)
 			{
 				if (bot && bot->pev)
 					bot->pev->gravity = gravity;
@@ -358,30 +359,30 @@ int BotCommandHandler_O(edict_t* ent, const char* arg0, const char* arg1, const 
 	// waypoint manimupulation (really obsolete, can be edited through menu) (supported only on listen server)
 	else if (!cstricmp(arg0, "waypoint") || !cstricmp(arg0, "wp") || !cstricmp(arg0, "wpt"))
 	{
-		edict_t* editor = IsValidPlayer(ent) ? ent : g_hostEntity;
+		edict_t *editor = IsValidPlayer(ent) ? ent : g_hostEntity;
 
 		// enables or disable waypoint displaying
-			if (!cstricmp(arg1, "analyze"))
-			{
-				ServerPrint("Waypoint Analyzing On (Please Manually Edit Waypoints For Better Result)");
-				ServerCommand("ebot wp on");
-				g_waypoint->ResetAnalyzeState();
-				if (ebot_analyze_create_goal_waypoints.GetBool())
-					g_waypoint->CreateBasic();
+		if (!cstricmp(arg1, "analyze"))
+		{
+			ServerPrint("Waypoint Analyzing On (Please Manually Edit Waypoints For Better Result)");
+			ServerCommand("ebot wp on");
+			g_waypoint->ResetAnalyzeState();
+			if (ebot_analyze_create_goal_waypoints.GetBool())
+				g_waypoint->CreateBasic();
 
-				g_analyzewaypoints = true;
+			g_analyzewaypoints = true;
 		}
 
 		else if (!cstricmp(arg1, "analyzeoff"))
 		{
 			g_waypoint->AnalyzeDeleteUselessWaypoints();
 			g_waypoint->Save();
-				ServerPrint("Waypoint Analyzing Off");
-				ServerCommand("ebot wp off");
-				g_analyzeputrequirescrouch = false;
-				g_analyzewaypoints = false;
-				g_waypoint->ResetAnalyzeState();
-			}
+			ServerPrint("Waypoint Analyzing Off");
+			ServerCommand("ebot wp off");
+			g_analyzeputrequirescrouch = false;
+			g_analyzewaypoints = false;
+			g_waypoint->ResetAnalyzeState();
+		}
 
 		else if (!cstricmp(arg1, "analyzefix"))
 		{
@@ -394,7 +395,7 @@ int BotCommandHandler_O(edict_t* ent, const char* arg0, const char* arg1, const 
 			g_waypointOn = true;
 			ServerPrint("Waypoint Editing Enabled");
 			ServerCommand("ebot wp mdl on");
-			float* temp = new(std::nothrow) float[Const_MaxWaypoints];
+			float *temp = new (std::nothrow) float[Const_MaxWaypoints];
 			if (temp)
 			{
 				if (!g_waypoint->m_waypointDisplayTime.Reset(temp, true))
@@ -437,7 +438,7 @@ int BotCommandHandler_O(edict_t* ent, const char* arg0, const char* arg1, const 
 		// toggles displaying player models on spawn spots
 		else if (!cstricmp(arg1, "mdl") || !cstricmp(arg1, "models"))
 		{
-			edict_t* spawnEntity = nullptr;
+			edict_t *spawnEntity = nullptr;
 
 			if (!cstricmp(arg2, "on"))
 			{
@@ -448,8 +449,8 @@ int BotCommandHandler_O(edict_t* ent, const char* arg0, const char* arg1, const 
 				while (!FNullEnt(spawnEntity = FIND_ENTITY_BY_CLASSNAME(spawnEntity, "info_vip_start")))
 					spawnEntity->v.effects &= ~EF_NODRAW;
 
-				ServerCommand("mp_roundtime 9"); // reset round time to maximum
-				ServerCommand("mp_timelimit 0"); // disable the time limit
+				ServerCommand("mp_roundtime 9");  // reset round time to maximum
+				ServerCommand("mp_timelimit 0");  // disable the time limit
 				ServerCommand("mp_freezetime 0"); // disable freezetime
 			}
 			else if (!cstricmp(arg2, "off"))
@@ -470,7 +471,7 @@ int BotCommandHandler_O(edict_t* ent, const char* arg0, const char* arg1, const 
 		// opens adding waypoint menu
 		else if (!cstricmp(arg1, "add"))
 		{
-			g_waypointOn = true;  // turn waypoints on
+			g_waypointOn = true; // turn waypoints on
 			const int hostIndex = ENTINDEX(editor) - 1;
 			const int maxClients = cmin(engine->GetMaxClients(), 32);
 			if (hostIndex >= 0 && hostIndex < maxClients)
@@ -699,7 +700,7 @@ int BotCommandHandler_O(edict_t* ent, const char* arg0, const char* arg1, const 
 	return 1; // command was handled by bot
 }
 
-int BotCommandHandler(edict_t* ent, const char* arg0, const char* arg1, const char* arg2, const char* arg3, const char* arg4, const char* arg5)
+int BotCommandHandler(edict_t *ent, const char *arg0, const char *arg1, const char *arg2, const char *arg3, const char *arg4, const char *arg5)
 {
 	return BotCommandHandler_O(ent, arg0, arg1, arg2, arg3, arg4, arg5);
 }
@@ -714,11 +715,11 @@ void CommandHandler(void)
 	// the stdio command-line parsing in C when you write "long main (long argc, char **argv)".
 
 	// check status for dedicated server command
-	const char* subCommand = (CMD_ARGC() < 2 || IsNullString(CMD_ARGV(1))) ? "help" : CMD_ARGV(1);
+	const char *subCommand = (CMD_ARGC() < 2 || IsNullString(CMD_ARGV(1))) ? "help" : CMD_ARGV(1);
 	if (IsDedicatedServer())
 	{
 		bool ownerHandled = false;
-		for (const Clients& client : g_clients)
+		for (const Clients &client : g_clients)
 		{
 			if (client.flags & CFLAG_OWNER && IsValidPlayer(client.ent))
 			{
@@ -742,9 +743,10 @@ void ebot_Version_Command(void)
 
 inline void UpdateClientInfoSlow(void)
 {
+	BotPerf::Scope perfScope(BotPerf::Metric::UpdateClientInfoSlow);
 	int i;
-	Bot* bot;
-	edict_t* entity;
+	Bot *bot;
+	edict_t *entity;
 
 	const int maxClients = cmin(engine->GetMaxClients(), 32);
 	for (i = 0; i < maxClients; i++)
@@ -815,7 +817,9 @@ void InitConfig(void)
 {
 	File fp;
 	char command[256], line[256];
-#define SKIP_COMMENTS() if ((line[0] == '/') || (line[0] == '\r') || (line[0] == '\n') || (!line[0]) || (line[0] == ' ') || (line[0] == '\t')) continue;
+#define SKIP_COMMENTS()                                                                                                    \
+	if ((line[0] == '/') || (line[0] == '\r') || (line[0] == '\n') || (!line[0]) || (line[0] == ' ') || (line[0] == '\t')) \
+		continue;
 
 	if (g_botNames.IsEmpty())
 	{
@@ -884,59 +888,59 @@ void GameDLLInit(void)
 	RETURN_META(MRES_IGNORED);
 }
 
-int Spawn(edict_t* ent)
+int Spawn(edict_t *ent)
 {
 	// this function asks the game DLL to spawn (i.e, give a physical existence in the virtual
 	// world, in other words to 'display') the entity pointed to by ent in the game. The
 	// Spawn() function is one of the functions any entity is supposed to have in the game DLL,
 	// and any MOD is supposed to implement one for each of its entities.
-	const char* entityClassname = STRING(ent->v.classname);
+	const char *entityClassname = STRING(ent->v.classname);
 	switch (entityClassname[0])
 	{
-		case 'w':
+	case 'w':
+	{
+		if (!cstrcmp(entityClassname, "worldspawn"))
 		{
-			if (!cstrcmp(entityClassname, "worldspawn"))
-			{
-				PRECACHE_SOUND("weapons/xbow_hit1.wav");	  // waypoint add
-				PRECACHE_SOUND("weapons/mine_activate.wav");  // waypoint delete
-				PRECACHE_SOUND("common/wpn_hudoff.wav");	  // path add/delete start
-				PRECACHE_SOUND("common/wpn_hudon.wav");	   // path add/delete done
-				PRECACHE_SOUND("common/wpn_moveselect.wav");  // path add/delete cancel
-				PRECACHE_SOUND("common/wpn_denyselect.wav");  // path add/delete error
+			PRECACHE_SOUND("weapons/xbow_hit1.wav");	 // waypoint add
+			PRECACHE_SOUND("weapons/mine_activate.wav"); // waypoint delete
+			PRECACHE_SOUND("common/wpn_hudoff.wav");	 // path add/delete start
+			PRECACHE_SOUND("common/wpn_hudon.wav");		 // path add/delete done
+			PRECACHE_SOUND("common/wpn_moveselect.wav"); // path add/delete cancel
+			PRECACHE_SOUND("common/wpn_denyselect.wav"); // path add/delete error
 
-				g_modelIndexLaser = PRECACHE_MODEL("sprites/laserbeam.spr");
-				g_modelIndexArrow = PRECACHE_MODEL("sprites/arrow1.spr");
-				g_helicopter = nullptr;
-				g_roundEnded = true;
+			g_modelIndexLaser = PRECACHE_MODEL("sprites/laserbeam.spr");
+			g_modelIndexArrow = PRECACHE_MODEL("sprites/arrow1.spr");
+			g_helicopter = nullptr;
+			g_roundEnded = true;
 
-				RoundInit();
+			RoundInit();
 
-				g_hasDoors = false; // reset doors if they are removed by a custom plugin
-				g_worldEdict = ent; // save the world entity for future use
-			}
-			break;
+			g_hasDoors = false; // reset doors if they are removed by a custom plugin
+			g_worldEdict = ent; // save the world entity for future use
 		}
-		case 'f':
+		break;
+	}
+	case 'f':
+	{
+		if (!cstrcmp(entityClassname, "func_door") || !cstrcmp(entityClassname, "func_door_rotating"))
+			g_hasDoors = true;
+		break;
+	}
+	case 'p':
+	{
+		if (!cstrcmp(entityClassname, "player_weaponstrip"))
 		{
-			if (!cstrcmp(entityClassname, "func_door") || !cstrcmp(entityClassname, "func_door_rotating"))
-				g_hasDoors = true;
-			break;
+			REMOVE_ENTITY(ent);
+			RETURN_META_VALUE(MRES_SUPERCEDE, 0);
 		}
-		case 'p':
-		{
-			if (!cstrcmp(entityClassname, "player_weaponstrip"))
-			{
-				REMOVE_ENTITY(ent);
-				RETURN_META_VALUE(MRES_SUPERCEDE, 0);
-			}
-			break;
-		}
+		break;
+	}
 	}
 
 	RETURN_META_VALUE(MRES_IGNORED, 0);
 }
 
-int Spawn_Post(edict_t* ent)
+int Spawn_Post(edict_t *ent)
 {
 	// this function asks the game DLL to spawn (i.e, give a physical existence in the virtual
 	// world, in other words to 'display') the entity pointed to by ent in the game. The
@@ -949,15 +953,16 @@ int Spawn_Post(edict_t* ent)
 		ent->v.flags &= ~FL_WORLDBRUSH; // clear the FL_WORLDBRUSH flag out of transparent ents
 
 	// reset bot
-	Bot* bot = g_botManager->GetBot(ent);
+	Bot *bot = g_botManager->GetBot(ent);
 	if (bot)
 		bot->BotSpawned();
 
 	RETURN_META_VALUE(MRES_IGNORED, 0);
 }
 
-void Touch_Post(edict_t* pentTouched, edict_t* pentOther)
+void Touch_Post(edict_t *pentTouched, edict_t *pentOther)
 {
+	BotPerf::Scope perfScope(BotPerf::Metric::TouchPost, nullptr, 2);
 	// this function is called when two entities' bounding boxes enter in collision. For example,
 	// when a player walks upon a gun, the player entity bounding box collides to the gun entity
 	// bounding box, and the result is that this function is called. It is used by the game for
@@ -969,21 +974,21 @@ void Touch_Post(edict_t* pentTouched, edict_t* pentOther)
 	// the two entities both have velocities, for example two players colliding, this function
 	// is called twice, once for each entity moving.
 
-	Bot* bot = g_botManager->GetBot(pentOther);
+	Bot *bot = g_botManager->GetBot(pentOther);
 	if (bot)
 		bot->CheckTouchEntity(pentTouched);
 
-
-	//Touch event is not called for players in semiclip.
-	//This is for unstucking players who teleported or spawned during the round inside each other.
-	if (SemiclipHooksEnabled()) {
+	// Touch event is not called for players in semiclip.
+	// This is for unstucking players who teleported or spawned during the round inside each other.
+	if (SemiclipHooksEnabled())
+	{
 		SemiclipUpdateUnstuckOverlapFromTouch(pentTouched, pentOther);
 	}
 
 	RETURN_META(MRES_IGNORED);
 }
 
-int ClientConnect(edict_t* ent, const char* name, const char* addr, char rejectReason[128])
+int ClientConnect(edict_t *ent, const char *name, const char *addr, char rejectReason[128])
 {
 	// this function is called in order to tell the MOD DLL that a client attempts to connect the
 	// game. The entity pointer of this client is ent, the name under which he connects is
@@ -1005,7 +1010,7 @@ int ClientConnect(edict_t* ent, const char* name, const char* addr, char rejectR
 	// tell the bot manager to check the bot population, in order to always have one free slot on
 	// the server for incoming clients.
 
-   	// callbacks->OnClientConnect (ent, name, addr);
+	// callbacks->OnClientConnect (ent, name, addr);
 
 	// check if this client is the listen server client
 	if (!cstrncmp(addr, "loopback", 9))
@@ -1015,7 +1020,7 @@ int ClientConnect(edict_t* ent, const char* name, const char* addr, char rejectR
 	RETURN_META_VALUE(MRES_IGNORED, 0);
 }
 
-void ClientDisconnect(edict_t* ent)
+void ClientDisconnect(edict_t *ent)
 {
 	// this function is called whenever a client is VOLUNTARILY disconnected from the server,
 	// either because the client dropped the connection, or because the server dropped him from
@@ -1037,7 +1042,7 @@ void ClientDisconnect(edict_t* ent)
 	RadioClientDisconnected(ent);
 
 	// check if its a bot
-	Bot* bot = g_botManager->GetBot(clientIndex);
+	Bot *bot = g_botManager->GetBot(clientIndex);
 	if (bot && bot->m_myself == ent)
 		g_botManager->Free(clientIndex);
 
@@ -1045,7 +1050,7 @@ void ClientDisconnect(edict_t* ent)
 	RETURN_META(MRES_IGNORED);
 }
 
-void ClientUserInfoChanged(edict_t* ent, char* infobuffer)
+void ClientUserInfoChanged(edict_t *ent, char *infobuffer)
 {
 	// this function is called when a player changes model, or changes team. Occasionally it
 	// enforces rules on these changes (for example, some MODs don't want to allow players to
@@ -1055,11 +1060,11 @@ void ClientUserInfoChanged(edict_t* ent, char* infobuffer)
 	if (FNullEnt(ent))
 		RETURN_META(MRES_IGNORED);
 
-	const char* passwordField = ebot_password_key.GetString();
+	const char *passwordField = ebot_password_key.GetString();
 	if (IsNullString(passwordField))
 		RETURN_META(MRES_IGNORED);
 
-	const char* password = ebot_password.GetString();
+	const char *password = ebot_password.GetString();
 	if (IsNullString(password))
 		RETURN_META(MRES_IGNORED);
 
@@ -1068,7 +1073,7 @@ void ClientUserInfoChanged(edict_t* ent, char* infobuffer)
 	if (clientIndex < 0 || clientIndex >= maxClients)
 		RETURN_META(MRES_IGNORED);
 
-	if (!cstrcmp(password, INFOKEY_VALUE(infobuffer, const_cast<char*>(passwordField))))
+	if (!cstrcmp(password, INFOKEY_VALUE(infobuffer, const_cast<char *>(passwordField))))
 		g_clients[clientIndex].flags |= CFLAG_OWNER;
 	else
 		g_clients[clientIndex].flags &= ~CFLAG_OWNER;
@@ -1076,7 +1081,7 @@ void ClientUserInfoChanged(edict_t* ent, char* infobuffer)
 	RETURN_META(MRES_IGNORED);
 }
 
-void ClientCommand(edict_t* ent)
+void ClientCommand(edict_t *ent)
 {
 	// this function is called whenever the client whose player entity is ent issues a client
 	// command. How it works is that clients all have a global string in their client DLL that
@@ -1101,69 +1106,69 @@ void ClientCommand(edict_t* ent)
 
 	static int fillServerTeam = 5;
 	static bool fillCommand = false;
-	const char* command = CMD_ARGV(0);
-	const char* arg1 = CMD_ARGV(1);
+	const char *command = CMD_ARGV(0);
+	const char *arg1 = CMD_ARGV(1);
 	const bool hasControlAccess = (ent == g_hostEntity || (g_clients[clientIndex].flags & CFLAG_OWNER));
 
 	RadioClientCommand(ent, command, arg1);
 
-		if (!g_isFakeCommand && !cstricmp(command, "ebot"))
+	if (!g_isFakeCommand && !cstricmp(command, "ebot"))
+	{
+		if (!hasControlAccess)
 		{
-			if (!hasControlAccess)
-			{
-				ClientPrint(ent, print_console, "You have no access to ebot commands on this server.");
-				RETURN_META(MRES_SUPERCEDE);
-			}
-
-			const char* subCommand = (CMD_ARGC() < 2 || IsNullString(CMD_ARGV(1))) ? "help" : CMD_ARGV(1);
-			g_hostEntity = ent; // make waypoint operations use the player who issued command
-			BotCommandHandler(ent, subCommand, CMD_ARGV(2), CMD_ARGV(3), CMD_ARGV(4), CMD_ARGV(5), CMD_ARGV(6));
+			ClientPrint(ent, print_console, "You have no access to ebot commands on this server.");
 			RETURN_META(MRES_SUPERCEDE);
 		}
 
-		if (!g_isFakeCommand && hasControlAccess)
+		const char *subCommand = (CMD_ARGC() < 2 || IsNullString(CMD_ARGV(1))) ? "help" : CMD_ARGV(1);
+		g_hostEntity = ent; // make waypoint operations use the player who issued command
+		BotCommandHandler(ent, subCommand, CMD_ARGV(2), CMD_ARGV(3), CMD_ARGV(4), CMD_ARGV(5), CMD_ARGV(6));
+		RETURN_META(MRES_SUPERCEDE);
+	}
+
+	if (!g_isFakeCommand && hasControlAccess)
+	{
+		if (!cstricmp(command, "menuselect") && !IsNullString(arg1) && g_clients[clientIndex].menu)
 		{
-			if (!cstricmp(command, "menuselect") && !IsNullString(arg1) && g_clients[clientIndex].menu)
-			{
-				g_hostEntity = ent; // bind menu actions (wp add/delete/flags/path) to menu owner
-				Clients* client = &g_clients[clientIndex];
-				const int selection = catoi(arg1);
+			g_hostEntity = ent; // bind menu actions (wp add/delete/flags/path) to menu owner
+			Clients *client = &g_clients[clientIndex];
+			const int selection = catoi(arg1);
 			if (client->menu == &g_menus[12])
 			{
 				DisplayMenuToClient(ent, nullptr); // reset menu display
 				bool reopenWaypointMenu = false;
 				switch (selection)
 				{
-					case 1:
-					case 2:
-					case 3:
-					case 4:
-					case 5:
-					case 6:
-					case 7:
-					{
-						g_waypoint->Add(selection - 1);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 8:
-					{
-						g_waypoint->Add(100);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 9:
-					{
-						g_waypoint->SetLearnJumpWaypoint();
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 10:
-					{
-						client->wpMenuBack = nullptr;
-						DisplayMenuToClient(ent, nullptr);
-						break;
-					}
+				case 1:
+				case 2:
+				case 3:
+				case 4:
+				case 5:
+				case 6:
+				case 7:
+				{
+					g_waypoint->Add(selection - 1);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 8:
+				{
+					g_waypoint->Add(100);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 9:
+				{
+					g_waypoint->SetLearnJumpWaypoint();
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 10:
+				{
+					client->wpMenuBack = nullptr;
+					DisplayMenuToClient(ent, nullptr);
+					break;
+				}
 				}
 
 				if (reopenWaypointMenu)
@@ -1178,69 +1183,69 @@ void ClientCommand(edict_t* ent)
 				bool reopenWaypointMenu = false;
 				switch (selection)
 				{
-					case 1:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_FALLCHECK);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 2:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_TERRORIST);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 3:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_COUNTER);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 4:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_LIFT);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 5:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_HELICOPTER);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 6:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_ZMHMCAMP);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 7:
-					{
-						g_waypoint->DeleteFlags();
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 8:
-					{
-						DisplayMenuToClient(ent, &g_menus[27]);
-						break;
-					}
-					case 9:
-					{
-						DisplayMenuToClient(ent, &g_menus[26]);
-						break;
-					}
-					case 10:
-					{
-						client->wpMenuBack = nullptr;
-						DisplayMenuToClient(ent, nullptr);
-						break;
-					}
+				case 1:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_FALLCHECK);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 2:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_TERRORIST);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 3:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_COUNTER);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 4:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_LIFT);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 5:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_HELICOPTER);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 6:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_ZMHMCAMP);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 7:
+				{
+					g_waypoint->DeleteFlags();
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 8:
+				{
+					DisplayMenuToClient(ent, &g_menus[27]);
+					break;
+				}
+				case 9:
+				{
+					DisplayMenuToClient(ent, &g_menus[26]);
+					break;
+				}
+				case 10:
+				{
+					client->wpMenuBack = nullptr;
+					DisplayMenuToClient(ent, nullptr);
+					break;
+				}
 				}
 
 				if (reopenWaypointMenu)
 				{
-					MenuText* menuBack = client->wpMenuBack ? client->wpMenuBack : &g_menus[10];
+					MenuText *menuBack = client->wpMenuBack ? client->wpMenuBack : &g_menus[10];
 					client->wpMenuBack = nullptr;
 					DisplayMenuToClient(ent, menuBack);
 				}
@@ -1252,69 +1257,69 @@ void ClientCommand(edict_t* ent)
 				bool reopenWaypointMenu = false;
 				switch (selection)
 				{
-					case 1:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_USEBUTTON);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 2:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_HMCAMPMESH);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 3:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_ZOMBIEONLY);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 4:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_HUMANONLY);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 5:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_ZOMBIEPUSH);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 6:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_FALLRISK);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 7:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_SPECIFICGRAVITY);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 8:
-					{
-						DisplayMenuToClient(ent, &g_menus[13]);
-						break;
-					}
-					case 9:
-					{
-						DisplayMenuToClient(ent, &g_menus[27]);
-						break;
-					}
-					case 10:
-					{
-						client->wpMenuBack = nullptr;
-						DisplayMenuToClient(ent, nullptr);
-						break;
-					}
+				case 1:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_USEBUTTON);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 2:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_HMCAMPMESH);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 3:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_ZOMBIEONLY);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 4:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_HUMANONLY);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 5:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_ZOMBIEPUSH);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 6:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_FALLRISK);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 7:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_SPECIFICGRAVITY);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 8:
+				{
+					DisplayMenuToClient(ent, &g_menus[13]);
+					break;
+				}
+				case 9:
+				{
+					DisplayMenuToClient(ent, &g_menus[27]);
+					break;
+				}
+				case 10:
+				{
+					client->wpMenuBack = nullptr;
+					DisplayMenuToClient(ent, nullptr);
+					break;
+				}
 				}
 
 				if (reopenWaypointMenu)
 				{
-					MenuText* menuBack = client->wpMenuBack ? client->wpMenuBack : &g_menus[10];
+					MenuText *menuBack = client->wpMenuBack ? client->wpMenuBack : &g_menus[10];
 					client->wpMenuBack = nullptr;
 					DisplayMenuToClient(ent, menuBack);
 				}
@@ -1326,69 +1331,69 @@ void ClientCommand(edict_t* ent)
 				bool reopenWaypointMenu = false;
 				switch (selection)
 				{
-					case 1:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_CROUCH);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 2:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_ONLYONE);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 3:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_WAITUNTIL);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 4:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_AVOID);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 5:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_LEAVE);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 6:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_WAIT);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 7:
-					{
-						g_waypoint->ToggleFlags(WAYPOINT_DJUMP);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 8:
-					{
-						DisplayMenuToClient(ent, &g_menus[26]);
-						break;
-					}
-					case 9:
-					{
-						DisplayMenuToClient(ent, &g_menus[13]);
-						break;
-					}
-					case 10:
-					{
-						client->wpMenuBack = nullptr;
-						DisplayMenuToClient(ent, nullptr);
-						break;
-					}
+				case 1:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_CROUCH);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 2:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_ONLYONE);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 3:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_WAITUNTIL);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 4:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_AVOID);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 5:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_LEAVE);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 6:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_WAIT);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 7:
+				{
+					g_waypoint->ToggleFlags(WAYPOINT_DJUMP);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 8:
+				{
+					DisplayMenuToClient(ent, &g_menus[26]);
+					break;
+				}
+				case 9:
+				{
+					DisplayMenuToClient(ent, &g_menus[13]);
+					break;
+				}
+				case 10:
+				{
+					client->wpMenuBack = nullptr;
+					DisplayMenuToClient(ent, nullptr);
+					break;
+				}
 				}
 
 				if (reopenWaypointMenu)
 				{
-					MenuText* menuBack = client->wpMenuBack ? client->wpMenuBack : &g_menus[10];
+					MenuText *menuBack = client->wpMenuBack ? client->wpMenuBack : &g_menus[10];
 					client->wpMenuBack = nullptr;
 					DisplayMenuToClient(ent, menuBack);
 				}
@@ -1403,73 +1408,73 @@ void ClientCommand(edict_t* ent)
 
 				switch (selection)
 				{
-					case 1:
-					{
-						if (g_waypointOn)
-							ServerCommand("ebot waypoint off");
-						else
-							ServerCommand("ebot waypoint on");
-						break;
-					}
-					case 2:
-					{
-						g_waypointOn = true;
-						g_waypoint->CacheWaypoint();
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 3:
-					{
-						g_waypointOn = true;
-						client->wpMenuBack = &g_menus[9];
-						DisplayMenuToClient(ent, &g_menus[20]);
-						break;
-					}
-					case 4:
-					{
-						g_waypointOn = true;
-						g_waypoint->DeletePath();
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 5:
-					{
-						g_waypointOn = true;
-						client->wpMenuBack = &g_menus[9];
-						DisplayMenuToClient(ent, &g_menus[12]);
-						break;
-					}
-					case 6:
-					{
-						g_waypointOn = true;
-						g_waypoint->Delete();
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 7:
-					{
-						g_waypointOn = true;
-						client->wpMenuBack = &g_menus[9];
-						DisplayMenuToClient(ent, &g_menus[19]);
-						break;
-					}
-					case 8:
-					{
-						g_waypointOn = true;
-						client->wpMenuBack = &g_menus[9];
-						DisplayMenuToClient(ent, &g_menus[11]);
-						break;
-					}
-					case 9:
-					{
-						DisplayMenuToClient(ent, &g_menus[10]);
-						break;
-					}
-					case 10:
-					{
-						DisplayMenuToClient(ent, nullptr);
-						break;
-					}
+				case 1:
+				{
+					if (g_waypointOn)
+						ServerCommand("ebot waypoint off");
+					else
+						ServerCommand("ebot waypoint on");
+					break;
+				}
+				case 2:
+				{
+					g_waypointOn = true;
+					g_waypoint->CacheWaypoint();
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 3:
+				{
+					g_waypointOn = true;
+					client->wpMenuBack = &g_menus[9];
+					DisplayMenuToClient(ent, &g_menus[20]);
+					break;
+				}
+				case 4:
+				{
+					g_waypointOn = true;
+					g_waypoint->DeletePath();
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 5:
+				{
+					g_waypointOn = true;
+					client->wpMenuBack = &g_menus[9];
+					DisplayMenuToClient(ent, &g_menus[12]);
+					break;
+				}
+				case 6:
+				{
+					g_waypointOn = true;
+					g_waypoint->Delete();
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 7:
+				{
+					g_waypointOn = true;
+					client->wpMenuBack = &g_menus[9];
+					DisplayMenuToClient(ent, &g_menus[19]);
+					break;
+				}
+				case 8:
+				{
+					g_waypointOn = true;
+					client->wpMenuBack = &g_menus[9];
+					DisplayMenuToClient(ent, &g_menus[11]);
+					break;
+				}
+				case 9:
+				{
+					DisplayMenuToClient(ent, &g_menus[10]);
+					break;
+				}
+				case 10:
+				{
+					DisplayMenuToClient(ent, nullptr);
+					break;
+				}
 				}
 
 				if (reopenWaypointMenu)
@@ -1481,123 +1486,124 @@ void ClientCommand(edict_t* ent)
 			{
 				DisplayMenuToClient(ent, nullptr); // reset menu display
 				client->wpMenuBack = nullptr;
-				MenuText* reopenWaypointMenu = nullptr;
+				MenuText *reopenWaypointMenu = nullptr;
 
 				switch (selection)
 				{
-					case 1:
+				case 1:
+				{
+					int16_t terrPoints = 0;
+					int16_t ctPoints = 0;
+					int16_t goalPoints = 0;
+					int16_t rescuePoints = 0;
+					int16_t campPoints = 0;
+					int16_t sniperPoints = 0;
+					int16_t avoidPoints = 0;
+					int16_t meshPoints = 0;
+					int16_t usePoints = 0;
+
+					int16_t i;
+					Path *pointer;
+					for (i = 0; i < g_numWaypoints; i++)
 					{
-						int16_t terrPoints = 0;
-						int16_t ctPoints = 0;
-						int16_t goalPoints = 0;
-						int16_t rescuePoints = 0;
-						int16_t campPoints = 0;
-						int16_t sniperPoints = 0;
-						int16_t avoidPoints = 0;
-						int16_t meshPoints = 0;
-						int16_t usePoints = 0;
+						pointer = g_waypoint->GetPath(i);
+						if (!pointer)
+							continue;
 
-						int16_t i;
-						Path* pointer;
-						for (i = 0; i < g_numWaypoints; i++)
-						{
-							pointer = g_waypoint->GetPath(i);
-							if (!pointer)
-								continue;
+						if (pointer->flags & WAYPOINT_TERRORIST)
+							terrPoints++;
 
-							if (pointer->flags & WAYPOINT_TERRORIST)
-								terrPoints++;
+						if (pointer->flags & WAYPOINT_COUNTER)
+							ctPoints++;
 
-							if (pointer->flags & WAYPOINT_COUNTER)
-								ctPoints++;
+						if (pointer->flags & WAYPOINT_GOAL)
+							goalPoints++;
 
-							if (pointer->flags & WAYPOINT_GOAL)
-								goalPoints++;
+						if (pointer->flags & WAYPOINT_RESCUE)
+							rescuePoints++;
 
-							if (pointer->flags & WAYPOINT_RESCUE)
-								rescuePoints++;
+						if (pointer->flags & WAYPOINT_CAMP)
+							campPoints++;
 
-							if (pointer->flags & WAYPOINT_CAMP)
-								campPoints++;
+						if (pointer->flags & WAYPOINT_SNIPER)
+							sniperPoints++;
 
-							if (pointer->flags & WAYPOINT_SNIPER)
-								sniperPoints++;
+						if (pointer->flags & WAYPOINT_AVOID)
+							avoidPoints++;
 
-							if (pointer->flags & WAYPOINT_AVOID)
-								avoidPoints++;
+						if (pointer->flags & WAYPOINT_USEBUTTON)
+							usePoints++;
 
-							if (pointer->flags & WAYPOINT_USEBUTTON)
-								usePoints++;
-
-							if (pointer->flags & WAYPOINT_HMCAMPMESH)
-								meshPoints++;
-						}
-
-						ServerPrintNoTag("Waypoints: %d - T Points: %d\n"
-							"CT Points: %d - Goal Points: %d\n"
-							"Rescue Points: %d - Camp Points: %d\n"
-							"Avoid Points: %d - Sniper Points: %d\n"
-							"Use Points: %d - Mesh Points: %d", g_numWaypoints, terrPoints, ctPoints, goalPoints, rescuePoints, campPoints, avoidPoints, sniperPoints, usePoints, meshPoints);
-
-						break;
+						if (pointer->flags & WAYPOINT_HMCAMPMESH)
+							meshPoints++;
 					}
-					case 2:
-					{
-						g_waypointOn = true;
-						g_autoWaypoint &= 1;
-						g_autoWaypoint ^= 1;
 
-						CenterPrint("Auto-Waypoint %s", g_autoWaypoint ? "Enabled" : "Disabled");
-						break;
-					}
-					case 3:
-					{
-						g_waypointOn = true;
-						client->wpMenuBack = &g_menus[10];
-						DisplayMenuToClient(ent, &g_menus[13]);
-						break;
-					}
-					case 4:
-					{
-						if (g_waypoint->NodesValid())
-							g_waypoint->Save();
-						else
-							CenterPrint("Waypoint not saved\nThere are errors, see console");
-						reopenWaypointMenu = &g_menus[9];
-						break;
-					}
-					case 5:
-					{
+					ServerPrintNoTag("Waypoints: %d - T Points: %d\n"
+									 "CT Points: %d - Goal Points: %d\n"
+									 "Rescue Points: %d - Camp Points: %d\n"
+									 "Avoid Points: %d - Sniper Points: %d\n"
+									 "Use Points: %d - Mesh Points: %d",
+									 g_numWaypoints, terrPoints, ctPoints, goalPoints, rescuePoints, campPoints, avoidPoints, sniperPoints, usePoints, meshPoints);
+
+					break;
+				}
+				case 2:
+				{
+					g_waypointOn = true;
+					g_autoWaypoint &= 1;
+					g_autoWaypoint ^= 1;
+
+					CenterPrint("Auto-Waypoint %s", g_autoWaypoint ? "Enabled" : "Disabled");
+					break;
+				}
+				case 3:
+				{
+					g_waypointOn = true;
+					client->wpMenuBack = &g_menus[10];
+					DisplayMenuToClient(ent, &g_menus[13]);
+					break;
+				}
+				case 4:
+				{
+					if (g_waypoint->NodesValid())
 						g_waypoint->Save();
-						reopenWaypointMenu = &g_menus[9];
-						break;
-					}
-					case 6:
-					{
-						g_waypoint->Load();
-						reopenWaypointMenu = &g_menus[9];
-						break;
-					}
-					case 7:
-					{
-						if (g_waypoint->NodesValid())
-							CenterPrint("Nodes work Find");
-						else
-							CenterPrint("There are errors, see console");
-						reopenWaypointMenu = &g_menus[9];
-						break;
-					}
-						case 8:
-						{
-							BotCommandHandler(ent, "wp", "noclip", "", "", "", "");
-							reopenWaypointMenu = &g_menus[9];
-							break;
-						}
-					case 9:
-					{
-						DisplayMenuToClient(ent, &g_menus[9]);
-						break;
-					}
+					else
+						CenterPrint("Waypoint not saved\nThere are errors, see console");
+					reopenWaypointMenu = &g_menus[9];
+					break;
+				}
+				case 5:
+				{
+					g_waypoint->Save();
+					reopenWaypointMenu = &g_menus[9];
+					break;
+				}
+				case 6:
+				{
+					g_waypoint->Load();
+					reopenWaypointMenu = &g_menus[9];
+					break;
+				}
+				case 7:
+				{
+					if (g_waypoint->NodesValid())
+						CenterPrint("Nodes work Find");
+					else
+						CenterPrint("There are errors, see console");
+					reopenWaypointMenu = &g_menus[9];
+					break;
+				}
+				case 8:
+				{
+					BotCommandHandler(ent, "wp", "noclip", "", "", "", "");
+					reopenWaypointMenu = &g_menus[9];
+					break;
+				}
+				case 9:
+				{
+					DisplayMenuToClient(ent, &g_menus[9]);
+					break;
+				}
 				}
 
 				if (reopenWaypointMenu)
@@ -1607,13 +1613,13 @@ void ClientCommand(edict_t* ent)
 			}
 			else if (client->menu == &g_menus[11])
 			{
-				g_waypointOn = true;  // turn waypoints on in case
+				g_waypointOn = true; // turn waypoints on in case
 
-				constexpr int16_t radiusValue[] = { 0, 8, 16, 32, 48, 64, 80, 96, 128 };
+				constexpr int16_t radiusValue[] = {0, 8, 16, 32, 48, 64, 80, 96, 128};
 				if ((selection >= 1) && (selection <= 9))
 				{
 					g_waypoint->SetRadius(radiusValue[selection - 1]);
-					MenuText* menuBack = client->wpMenuBack ? client->wpMenuBack : &g_menus[9];
+					MenuText *menuBack = client->wpMenuBack ? client->wpMenuBack : &g_menus[9];
 					client->wpMenuBack = nullptr;
 					DisplayMenuToClient(ent, menuBack);
 				}
@@ -1629,33 +1635,33 @@ void ClientCommand(edict_t* ent)
 				DisplayMenuToClient(ent, nullptr); // reset menu display
 				switch (selection)
 				{
-					case 1:
-					{
-						fillCommand = false;
-						DisplayMenuToClient(ent, &g_menus[2]);
-						break;
-					}
-					case 2:
-					{
-						DisplayMenuToClient(ent, &g_menus[1]);
-						break;
-					}
-					case 3:
-					{
-						fillCommand = true;
-						DisplayMenuToClient(ent, &g_menus[6]);
-						break;
-					}
-					case 4:
-					{
-						g_botManager->KillAll();
-						break;
-					}
-					case 10:
-					{
-						DisplayMenuToClient(ent, nullptr);
-						break;
-					}
+				case 1:
+				{
+					fillCommand = false;
+					DisplayMenuToClient(ent, &g_menus[2]);
+					break;
+				}
+				case 2:
+				{
+					DisplayMenuToClient(ent, &g_menus[1]);
+					break;
+				}
+				case 3:
+				{
+					fillCommand = true;
+					DisplayMenuToClient(ent, &g_menus[6]);
+					break;
+				}
+				case 4:
+				{
+					g_botManager->KillAll();
+					break;
+				}
+				case 10:
+				{
+					DisplayMenuToClient(ent, nullptr);
+					break;
+				}
 				}
 
 				RETURN_META(MRES_SUPERCEDE);
@@ -1666,36 +1672,36 @@ void ClientCommand(edict_t* ent)
 
 				switch (selection)
 				{
-					case 1:
-					{
-						g_botManager->AddRandom();
-						break;
-					}
-					case 2:
-					{
-						DisplayMenuToClient(ent, &g_menus[5]);
-						break;
-					}
-					case 3:
-					{
-						g_botManager->RemoveRandom();
-						break;
-					}
-					case 4:
-					{
-						g_botManager->RemoveAll();
-						break;
-					}
-					case 5:
-					{
-						g_botManager->RemoveMenu(ent, 1);
-						break;
-					}
-					case 10:
-					{
-						DisplayMenuToClient(ent, nullptr);
-						break;
-					}
+				case 1:
+				{
+					g_botManager->AddRandom();
+					break;
+				}
+				case 2:
+				{
+					DisplayMenuToClient(ent, &g_menus[5]);
+					break;
+				}
+				case 3:
+				{
+					g_botManager->RemoveRandom();
+					break;
+				}
+				case 4:
+				{
+					g_botManager->RemoveAll();
+					break;
+				}
+				case 5:
+				{
+					g_botManager->RemoveMenu(ent, 1);
+					break;
+				}
+				case 10:
+				{
+					DisplayMenuToClient(ent, nullptr);
+					break;
+				}
 				}
 
 				RETURN_META(MRES_SUPERCEDE);
@@ -1707,42 +1713,42 @@ void ClientCommand(edict_t* ent)
 
 				switch (selection)
 				{
-					case 1:
+				case 1:
+				{
+					DisplayMenuToClient(ent, &g_menus[3]);
+					break;
+				}
+				case 2:
+				{
+					DisplayMenuToClient(ent, &g_menus[9]);
+					break;
+				}
+				case 3:
+				{
+					DisplayMenuToClient(ent, &g_menus[4]);
+					break;
+				}
+				case 4:
+				{
+					ebot_debug.SetInt(ebot_debug.GetInt() ^ 1);
+					break;
+				}
+				case 5:
+				{
+					if (IsAlive(ent))
+						DisplayMenuToClient(ent, &g_menus[18]);
+					else
 					{
-						DisplayMenuToClient(ent, &g_menus[3]);
-						break;
+						DisplayMenuToClient(ent, nullptr); // reset menu display
+						CenterPrint("You're dead, and have no access to this menu");
 					}
-					case 2:
-					{
-						DisplayMenuToClient(ent, &g_menus[9]);
-						break;
-					}
-					case 3:
-					{
-						DisplayMenuToClient(ent, &g_menus[4]);
-						break;
-					}
-					case 4:
-					{
-						ebot_debug.SetInt(ebot_debug.GetInt() ^ 1);
-						break;
-					}
-					case 5:
-					{
-						if (IsAlive(ent))
-							DisplayMenuToClient(ent, &g_menus[18]);
-						else
-						{
-							DisplayMenuToClient(ent, nullptr); // reset menu display
-							CenterPrint("You're dead, and have no access to this menu");
-						}
-						break;
-					}
-					case 10:
-					{
-						DisplayMenuToClient(ent, nullptr);
-						break;
-					}
+					break;
+				}
+				case 10:
+				{
+					DisplayMenuToClient(ent, nullptr);
+					break;
+				}
 				}
 
 				RETURN_META(MRES_SUPERCEDE);
@@ -1753,22 +1759,22 @@ void ClientCommand(edict_t* ent)
 
 				switch (selection)
 				{
-					case 1:
-					case 2:
-					case 3:
-					case 4:
-					case 10:
-					{
-						DisplayMenuToClient(ent, nullptr);
-						break;
-					}
+				case 1:
+				case 2:
+				case 3:
+				case 4:
+				case 10:
+				{
+					DisplayMenuToClient(ent, nullptr);
+					break;
+				}
 				}
 
 				RETURN_META(MRES_SUPERCEDE);
 			}
 			else if (client->menu == &g_menus[19])
 			{
-				const float autoDistanceValue[] = { 0.0f, 100.0f, 130.0f, 160.0f, 190.0f, 220.0f, 250.0f };
+				const float autoDistanceValue[] = {0.0f, 100.0f, 130.0f, 160.0f, 190.0f, 220.0f, 250.0f};
 				if (selection >= 1 && selection <= 7)
 					g_autoPathDistance = autoDistanceValue[selection - 1];
 
@@ -1779,7 +1785,7 @@ void ClientCommand(edict_t* ent)
 
 				if (selection >= 1 && selection <= 7)
 				{
-					MenuText* menuBack = client->wpMenuBack ? client->wpMenuBack : &g_menus[9];
+					MenuText *menuBack = client->wpMenuBack ? client->wpMenuBack : &g_menus[9];
 					client->wpMenuBack = nullptr;
 					DisplayMenuToClient(ent, menuBack);
 				}
@@ -1793,65 +1799,65 @@ void ClientCommand(edict_t* ent)
 				bool reopenWaypointMenu = false;
 				switch (selection)
 				{
-					case 1:
-					{
-						g_waypoint->CreateWaypointPath(PATHCON_OUTGOING);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 2:
-					{
-						g_waypoint->CreateWaypointPath(PATHCON_INCOMING);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 3:
-					{
-						g_waypoint->CreateWaypointPath(PATHCON_BOTHWAYS);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 4:
-					{
-						g_waypoint->CreateWaypointPath(PATHCON_JUMPING);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 5:
-					{
-						g_waypoint->CreateWaypointPath(PATHCON_JUMP_OUTGOING);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 6:
-					{
-						g_waypoint->CreateWaypointPath(PATHCON_BOOSTING);
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 7:
-					{
-						g_waypoint->DeletePath();
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 8:
-					{
-						g_waypoint->DeleteLastCreatedPath();
-						reopenWaypointMenu = true;
-						break;
-					}
-					case 10:
-					{
-						client->wpMenuBack = nullptr;
-						DisplayMenuToClient(ent, nullptr);
-						break;
-					}
+				case 1:
+				{
+					g_waypoint->CreateWaypointPath(PATHCON_OUTGOING);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 2:
+				{
+					g_waypoint->CreateWaypointPath(PATHCON_INCOMING);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 3:
+				{
+					g_waypoint->CreateWaypointPath(PATHCON_BOTHWAYS);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 4:
+				{
+					g_waypoint->CreateWaypointPath(PATHCON_JUMPING);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 5:
+				{
+					g_waypoint->CreateWaypointPath(PATHCON_JUMP_OUTGOING);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 6:
+				{
+					g_waypoint->CreateWaypointPath(PATHCON_BOOSTING);
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 7:
+				{
+					g_waypoint->DeletePath();
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 8:
+				{
+					g_waypoint->DeleteLastCreatedPath();
+					reopenWaypointMenu = true;
+					break;
+				}
+				case 10:
+				{
+					client->wpMenuBack = nullptr;
+					DisplayMenuToClient(ent, nullptr);
+					break;
+				}
 				}
 
 				if (reopenWaypointMenu)
 				{
-					MenuText* menuBack = client->wpMenuBack ? client->wpMenuBack : &g_menus[9];
+					MenuText *menuBack = client->wpMenuBack ? client->wpMenuBack : &g_menus[9];
 					client->wpMenuBack = nullptr;
 					DisplayMenuToClient(ent, menuBack);
 				}
@@ -1864,41 +1870,41 @@ void ClientCommand(edict_t* ent)
 				client->menu = &g_menus[4];
 				switch (selection)
 				{
-					case 1:
-					{
-						g_storeAddbotVars[0] = crandomint(0, 20);
-						break;
-					}
-					case 2:
-					{
-						g_storeAddbotVars[0] = crandomint(20, 40);
-						break;
-					}
-					case 3:
-					{
-						g_storeAddbotVars[0] = crandomint(40, 60);
-						break;
-					}
-					case 4:
-					{
-						g_storeAddbotVars[0] = crandomint(60, 80);
-						break;
-					}
-					case 5:
-					{
-						g_storeAddbotVars[0] = crandomint(80, 99);
-						break;
-					}
-					case 6:
-					{
-						g_storeAddbotVars[0] = 100;
-						break;
-					}
-					case 10:
-					{
-						DisplayMenuToClient(ent, nullptr);
-						break;
-					}
+				case 1:
+				{
+					g_storeAddbotVars[0] = crandomint(0, 20);
+					break;
+				}
+				case 2:
+				{
+					g_storeAddbotVars[0] = crandomint(20, 40);
+					break;
+				}
+				case 3:
+				{
+					g_storeAddbotVars[0] = crandomint(40, 60);
+					break;
+				}
+				case 4:
+				{
+					g_storeAddbotVars[0] = crandomint(60, 80);
+					break;
+				}
+				case 5:
+				{
+					g_storeAddbotVars[0] = crandomint(80, 99);
+					break;
+				}
+				case 6:
+				{
+					g_storeAddbotVars[0] = 100;
+					break;
+				}
+				case 10:
+				{
+					DisplayMenuToClient(ent, nullptr);
+					break;
+				}
 				}
 
 				if (client->menu == &g_menus[4])
@@ -1912,24 +1918,24 @@ void ClientCommand(edict_t* ent)
 
 				switch (selection)
 				{
-					case 1:
-					case 2:
-					{
-						// turn off cvars if specified team
-						CVAR_SET_STRING("mp_limitteams", "0");
-						CVAR_SET_STRING("mp_autoteambalance", "0");
-					}
-					case 5:
-					{
-						fillServerTeam = selection;
-						DisplayMenuToClient(ent, &g_menus[5]);
-						break;
-					}
-					case 10:
-					{
-						DisplayMenuToClient(ent, nullptr);
-						break;
-					}
+				case 1:
+				case 2:
+				{
+					// turn off cvars if specified team
+					CVAR_SET_STRING("mp_limitteams", "0");
+					CVAR_SET_STRING("mp_autoteambalance", "0");
+				}
+				case 5:
+				{
+					fillServerTeam = selection;
+					DisplayMenuToClient(ent, &g_menus[5]);
+					break;
+				}
+				case 10:
+				{
+					DisplayMenuToClient(ent, nullptr);
+					break;
+				}
 				}
 
 				RETURN_META(MRES_SUPERCEDE);
@@ -1940,16 +1946,16 @@ void ClientCommand(edict_t* ent)
 
 				switch (selection)
 				{
-					case 1:
-					case 2:
-					case 3:
-					case 4:
-						g_botManager->FillServer(fillServerTeam, selection - 2, g_storeAddbotVars[0]);
-					case 10:
-					{
-						DisplayMenuToClient(ent, nullptr);
-						break;
-					}
+				case 1:
+				case 2:
+				case 3:
+				case 4:
+					g_botManager->FillServer(fillServerTeam, selection - 2, g_storeAddbotVars[0]);
+				case 10:
+				{
+					DisplayMenuToClient(ent, nullptr);
+					break;
+				}
 				}
 
 				RETURN_META(MRES_SUPERCEDE);
@@ -1960,30 +1966,30 @@ void ClientCommand(edict_t* ent)
 
 				switch (selection)
 				{
-					case 1:
-					case 2:
-					case 5:
+				case 1:
+				case 2:
+				case 5:
+				{
+					g_storeAddbotVars[1] = selection;
+					if (selection == 5)
 					{
-						g_storeAddbotVars[1] = selection;
-						if (selection == 5)
-						{
-							g_storeAddbotVars[2] = 5;
-							g_botManager->AddBot("", g_storeAddbotVars[0], g_storeAddbotVars[3], g_storeAddbotVars[1], g_storeAddbotVars[2]);
-						}
+						g_storeAddbotVars[2] = 5;
+						g_botManager->AddBot("", g_storeAddbotVars[0], g_storeAddbotVars[3], g_storeAddbotVars[1], g_storeAddbotVars[2]);
+					}
+					else
+					{
+						if (selection == 1)
+							DisplayMenuToClient(ent, &g_menus[7]);
 						else
-						{
-							if (selection == 1)
-								DisplayMenuToClient(ent, &g_menus[7]);
-							else
-								DisplayMenuToClient(ent, &g_menus[8]);
-						}
-						break;
+							DisplayMenuToClient(ent, &g_menus[8]);
 					}
-					case 10:
-					{
-						DisplayMenuToClient(ent, nullptr);
-						break;
-					}
+					break;
+				}
+				case 10:
+				{
+					DisplayMenuToClient(ent, nullptr);
+					break;
+				}
 				}
 
 				RETURN_META(MRES_SUPERCEDE);
@@ -1994,20 +2000,20 @@ void ClientCommand(edict_t* ent)
 
 				switch (selection)
 				{
-					case 1:
-					case 2:
-					case 3:
-					case 4:
-					{
-						g_storeAddbotVars[3] = selection - 2;
-						DisplayMenuToClient(ent, &g_menus[6]);
-						break;
-					}
-					case 10:
-					{
-						DisplayMenuToClient(ent, nullptr);
-						break;
-					}
+				case 1:
+				case 2:
+				case 3:
+				case 4:
+				{
+					g_storeAddbotVars[3] = selection - 2;
+					DisplayMenuToClient(ent, &g_menus[6]);
+					break;
+				}
+				case 10:
+				{
+					DisplayMenuToClient(ent, nullptr);
+					break;
+				}
 				}
 
 				RETURN_META(MRES_SUPERCEDE);
@@ -2018,21 +2024,21 @@ void ClientCommand(edict_t* ent)
 
 				switch (selection)
 				{
-					case 1:
-					case 2:
-					case 3:
-					case 4:
-					case 5:
-					{
-						g_storeAddbotVars[2] = selection;
-						g_botManager->AddBot("", g_storeAddbotVars[0], g_storeAddbotVars[3], g_storeAddbotVars[1], g_storeAddbotVars[2]);
-						break;
-					}
-					case 10:
-					{
-						DisplayMenuToClient(ent, nullptr);
-						break;
-					}
+				case 1:
+				case 2:
+				case 3:
+				case 4:
+				case 5:
+				{
+					g_storeAddbotVars[2] = selection;
+					g_botManager->AddBot("", g_storeAddbotVars[0], g_storeAddbotVars[3], g_storeAddbotVars[1], g_storeAddbotVars[2]);
+					break;
+				}
+				case 10:
+				{
+					DisplayMenuToClient(ent, nullptr);
+					break;
+				}
 				}
 
 				RETURN_META(MRES_SUPERCEDE);
@@ -2043,18 +2049,18 @@ void ClientCommand(edict_t* ent)
 
 				switch (selection)
 				{
-					case 1:
-					case 2:
-					case 3:
-					case 4:
-					case 5:
-					case 6:
-					case 7:
-					case 10:
-					{
-						DisplayMenuToClient(ent, nullptr);
-						break;
-					}
+				case 1:
+				case 2:
+				case 3:
+				case 4:
+				case 5:
+				case 6:
+				case 7:
+				case 10:
+				{
+					DisplayMenuToClient(ent, nullptr);
+					break;
+				}
 				}
 
 				RETURN_META(MRES_SUPERCEDE);
@@ -2065,28 +2071,28 @@ void ClientCommand(edict_t* ent)
 
 				switch (selection)
 				{
-					case 1:
-					case 2:
-					case 3:
-					case 4:
-					case 5:
-					case 6:
-					case 7:
-					case 8:
-					{
-						g_botManager->GetBot(selection - 1)->Kick();
-						break;
-					}
-					case 9:
-					{
-						g_botManager->RemoveMenu(ent, 2);
-						break;
-					}
-					case 10:
-					{
-						DisplayMenuToClient(ent, &g_menus[2]);
-						break;
-					}
+				case 1:
+				case 2:
+				case 3:
+				case 4:
+				case 5:
+				case 6:
+				case 7:
+				case 8:
+				{
+					g_botManager->GetBot(selection - 1)->Kick();
+					break;
+				}
+				case 9:
+				{
+					g_botManager->RemoveMenu(ent, 2);
+					break;
+				}
+				case 10:
+				{
+					DisplayMenuToClient(ent, &g_menus[2]);
+					break;
+				}
 				}
 
 				RETURN_META(MRES_SUPERCEDE);
@@ -2097,28 +2103,28 @@ void ClientCommand(edict_t* ent)
 
 				switch (selection)
 				{
-					case 1:
-					case 2:
-					case 3:
-					case 4:
-					case 5:
-					case 6:
-					case 7:
-					case 8:
-					{
-						g_botManager->GetBot(selection + 8 - 1)->Kick();
-						break;
-					}
-					case 9:
-					{
-						g_botManager->RemoveMenu(ent, 3);
-						break;
-					}
-					case 10:
-					{
-						g_botManager->RemoveMenu(ent, 1);
-						break;
-					}
+				case 1:
+				case 2:
+				case 3:
+				case 4:
+				case 5:
+				case 6:
+				case 7:
+				case 8:
+				{
+					g_botManager->GetBot(selection + 8 - 1)->Kick();
+					break;
+				}
+				case 9:
+				{
+					g_botManager->RemoveMenu(ent, 3);
+					break;
+				}
+				case 10:
+				{
+					g_botManager->RemoveMenu(ent, 1);
+					break;
+				}
 				}
 
 				RETURN_META(MRES_SUPERCEDE);
@@ -2129,28 +2135,28 @@ void ClientCommand(edict_t* ent)
 
 				switch (selection)
 				{
-					case 1:
-					case 2:
-					case 3:
-					case 4:
-					case 5:
-					case 6:
-					case 7:
-					case 8:
-					{
-						g_botManager->GetBot(selection + 16 - 1)->Kick();
-						break;
-					}
-					case 9:
-					{
-						g_botManager->RemoveMenu(ent, 4);
-						break;
-					}
-					case 10:
-					{
-						g_botManager->RemoveMenu(ent, 2);
-						break;
-					}
+				case 1:
+				case 2:
+				case 3:
+				case 4:
+				case 5:
+				case 6:
+				case 7:
+				case 8:
+				{
+					g_botManager->GetBot(selection + 16 - 1)->Kick();
+					break;
+				}
+				case 9:
+				{
+					g_botManager->RemoveMenu(ent, 4);
+					break;
+				}
+				case 10:
+				{
+					g_botManager->RemoveMenu(ent, 2);
+					break;
+				}
 				}
 
 				RETURN_META(MRES_SUPERCEDE);
@@ -2161,23 +2167,23 @@ void ClientCommand(edict_t* ent)
 
 				switch (selection)
 				{
-					case 1:
-					case 2:
-					case 3:
-					case 4:
-					case 5:
-					case 6:
-					case 7:
-					case 8:
-					{
-						g_botManager->GetBot(selection + 24 - 1)->Kick();
-						break;
-					}
-					case 10:
-					{
-						g_botManager->RemoveMenu(ent, 3);
-						break;
-					}
+				case 1:
+				case 2:
+				case 3:
+				case 4:
+				case 5:
+				case 6:
+				case 7:
+				case 8:
+				{
+					g_botManager->GetBot(selection + 24 - 1)->Kick();
+					break;
+				}
+				case 10:
+				{
+					g_botManager->RemoveMenu(ent, 3);
+					break;
+				}
 				}
 
 				RETURN_META(MRES_SUPERCEDE);
@@ -2188,7 +2194,7 @@ void ClientCommand(edict_t* ent)
 	RETURN_META(MRES_IGNORED);
 }
 
-void ServerActivate(edict_t* pentEdictList, int edictCount, int clientMax)
+void ServerActivate(edict_t *pentEdictList, int edictCount, int clientMax)
 {
 	// this function is called when the server has fully loaded and is about to manifest itself
 	// on the network as such. Since a mapchange is actually a server shutdown followed by a
@@ -2226,12 +2232,12 @@ void ServerActivate(edict_t* pentEdictList, int edictCount, int clientMax)
 	g_fakeCommandTimer = 0.0f;
 	g_isFakeCommand = false;
 	g_waypointOn = false;
-	for (Clients& client : g_clients)
+	for (Clients &client : g_clients)
 	{
 		client.menu = nullptr;
 		client.wpMenuBack = nullptr;
 	}
-	
+
 	RETURN_META(MRES_IGNORED);
 }
 
@@ -2256,7 +2262,7 @@ void ServerDeactivate(void)
 	g_fakeCommandTimer = 0.0f;
 	g_isFakeCommand = false;
 	g_waypointOn = false;
-	for (Clients& client : g_clients)
+	for (Clients &client : g_clients)
 	{
 		client.menu = nullptr;
 		client.wpMenuBack = nullptr;
@@ -2276,7 +2282,7 @@ void ServerDeactivate(void)
 	RETURN_META(MRES_IGNORED);
 }
 
-void SetPing(edict_t* to)
+void SetPing(edict_t *to)
 {
 	if (FNullEnt(to))
 		return;
@@ -2295,37 +2301,37 @@ void SetPing(edict_t* to)
 
 	int index;
 	static int sending;
-	for (Bot* const& bot : g_botManager->m_bots)
+	for (Bot *const &bot : g_botManager->m_bots)
 	{
 		if (bot)
 		{
 			index = bot->m_index;
 			switch (sending)
 			{
-				case 0:
-				{
-					// start a new message
-					MESSAGE_BEGIN(MSG_ONE_UNRELIABLE, 17, nullptr, to);
-					WRITE_BYTE((bot->m_pingOffset[sending] * 64) + (1 + 2 * index));
-					WRITE_SHORT(bot->m_ping[sending]);
-					sending++;
-				}
-				case 1:
-				{
-					// append additional data
-					WRITE_BYTE((bot->m_pingOffset[sending] * 128) + (2 + 4 * index));
-					WRITE_SHORT(bot->m_ping[sending]);
-					sending++;
-				}
-				case 2:
-				{
-					// append additional data and end message
-					WRITE_BYTE(4 + 8 * index);
-					WRITE_SHORT(bot->m_ping[sending]);
-					WRITE_BYTE(0);
-					MESSAGE_END();
-					sending = 0;
-				}
+			case 0:
+			{
+				// start a new message
+				MESSAGE_BEGIN(MSG_ONE_UNRELIABLE, 17, nullptr, to);
+				WRITE_BYTE((bot->m_pingOffset[sending] * 64) + (1 + 2 * index));
+				WRITE_SHORT(bot->m_ping[sending]);
+				sending++;
+			}
+			case 1:
+			{
+				// append additional data
+				WRITE_BYTE((bot->m_pingOffset[sending] * 128) + (2 + 4 * index));
+				WRITE_SHORT(bot->m_ping[sending]);
+				sending++;
+			}
+			case 2:
+			{
+				// append additional data and end message
+				WRITE_BYTE(4 + 8 * index);
+				WRITE_SHORT(bot->m_ping[sending]);
+				WRITE_BYTE(0);
+				MESSAGE_END();
+				sending = 0;
+			}
 			}
 		}
 	}
@@ -2338,11 +2344,11 @@ void SetPing(edict_t* to)
 	}
 }
 
-void UpdateClientData(const struct edict_s* ent, int sendweapons, struct clientdata_s* cd)
+void UpdateClientData(const struct edict_s *ent, int sendweapons, struct clientdata_s *cd)
 {
 	extern ConVar ebot_ping;
 	if (ebot_ping.GetBool())
-		SetPing(const_cast<edict_t*>(ent));
+		SetPing(const_cast<edict_t *>(ent));
 
 	RETURN_META(MRES_IGNORED);
 }
@@ -2352,9 +2358,9 @@ inline void JustAStuff(void)
 	// code below is executed only on dedicated server
 	if (IsDedicatedServer())
 	{
-		const char* password = ebot_password.GetString();
-		char* key = const_cast<char*>(ebot_password_key.GetString());
-		for (const Clients& client : g_clients)
+		const char *password = ebot_password.GetString();
+		char *key = const_cast<char *>(ebot_password_key.GetString());
+		for (const Clients &client : g_clients)
 		{
 			if (client.index < 0)
 				continue;
@@ -2399,6 +2405,7 @@ inline void JustAStuff(void)
 
 inline void FrameThread(void)
 {
+	BotPerf::Scope perfScope(BotPerf::Metric::FrameThread, nullptr, 1);
 	TryRegisterBreakableDamageHooks();
 	UpdateClientInfoSlow();
 	g_botManager->SlowFrameCheck();
@@ -2418,6 +2425,8 @@ inline void FrameThread(void)
 
 void StartFrame(void)
 {
+	BotPerf::BeginFrame();
+	BotPerf::Scope perfScope(BotPerf::Metric::StartFrame, nullptr, 1);
 	// this function starts a video frame. It is called once per video frame by the engine. If
 	// you run Half-Life at 90 fps, this function will then be called 90 times per second. By
 	// placing a hook on it, we have a good place to do things that should be done continuously
@@ -2443,12 +2452,13 @@ void StartFrame(void)
 	}
 	else
 		g_botManager->MaintainBotQuota();
-	
+
 	RETURN_META(MRES_IGNORED);
 }
 
 void StartFrame_Post(void)
 {
+	BotPerf::Scope perfScope(BotPerf::Metric::BotThink, nullptr, 1);
 	// this function starts a video frame. It is called once per video frame by the engine. If
 	// you run Half-Life at 90 fps, this function will then be called 90 times per second. By
 	// placing a hook on it, we have a good place to do things that should be done continuously
@@ -2475,7 +2485,7 @@ void GameDLLInit_Post(void)
 	RETURN_META(MRES_IGNORED);
 }
 
-const char* pfnCmd_Args(void)
+const char *pfnCmd_Args(void)
 {
 	// this function returns a pointer to the whole current client command string. Since bots
 	// have no client DLL and we may want a bot to execute a client command, we had to implement
@@ -2500,7 +2510,7 @@ const char* pfnCmd_Args(void)
 	RETURN_META_VALUE(MRES_IGNORED, nullptr);
 }
 
-const char* pfnCmd_Argv(int argc)
+const char *pfnCmd_Argv(int argc)
 {
 	// this function returns a pointer to a certain argument of the current client command. Since
 	// bots have no client DLL and we may want a bot to execute a client command, we had to
@@ -2517,7 +2527,7 @@ const char* pfnCmd_Argv(int argc)
 }
 
 gamedll_funcs_t gameDLLFunc;
-exportc int GetEntityAPI2(DLL_FUNCTIONS* functionTable, int* /*interfaceVersion*/)
+exportc int GetEntityAPI2(DLL_FUNCTIONS *functionTable, int * /*interfaceVersion*/)
 {
 	// this function is called right after FuncPointers_t() by the engine in the game DLL (or
 	// what it BELIEVES to be the game DLL), in order to copy the list of MOD functions that can
@@ -2545,7 +2555,7 @@ exportc int GetEntityAPI2(DLL_FUNCTIONS* functionTable, int* /*interfaceVersion*
 	return true;
 }
 
-exportc int GetEntityAPI2_Post(DLL_FUNCTIONS* functionTable, int* /*interfaceVersion*/)
+exportc int GetEntityAPI2_Post(DLL_FUNCTIONS *functionTable, int * /*interfaceVersion*/)
 {
 	// this function is called right after FuncPointers_t() by the engine in the game DLL (or
 	// what it BELIEVES to be the game DLL), in order to copy the list of MOD functions that can
@@ -2566,99 +2576,98 @@ exportc int GetEntityAPI2_Post(DLL_FUNCTIONS* functionTable, int* /*interfaceVer
 	return true;
 }
 
-exportc int GetEngineFunctions(enginefuncs_t* functionTable, int* /*interfaceVersion*/)
+exportc int GetEngineFunctions(enginefuncs_t *functionTable, int * /*interfaceVersion*/)
 {
 	cmemset(functionTable, 0, sizeof(enginefuncs_t));
 
 	functionTable->pfnAlertMessage = AlertMessage_Hook;
 
-	functionTable->pfnMessageBegin = [](int msgDest, int msgType, const float* origin, edict_t* ed)
+	functionTable->pfnMessageBegin = [](int msgDest, int msgType, const float *origin, edict_t *ed)
 	{
-			if (g_netMsg->GetId(NETMSG_VGUI) == -1)
-			{
-				g_netMsg->SetId(NETMSG_VGUI, GET_USER_MSG_ID(PLID, "VGUIMenu", nullptr));
-				g_netMsg->SetId(NETMSG_SHOWMENU, GET_USER_MSG_ID(PLID, "ShowMenu", nullptr));
-				g_netMsg->SetId(NETMSG_WLIST, GET_USER_MSG_ID(PLID, "WeaponList", nullptr));
-				g_netMsg->SetId(NETMSG_CURWEAPON, GET_USER_MSG_ID(PLID, "CurWeapon", nullptr));
-				g_netMsg->SetId(NETMSG_AMMOX, GET_USER_MSG_ID(PLID, "AmmoX", nullptr));
-				g_netMsg->SetId(NETMSG_AMMOPICK, GET_USER_MSG_ID(PLID, "AmmoPickup", nullptr));
-				g_netMsg->SetId(NETMSG_DAMAGE, GET_USER_MSG_ID(PLID, "Damage", nullptr));
-				//g_netMsg->SetId(NETMSG_MONEY, GET_USER_MSG_ID(PLID, "Money", nullptr));
-				//g_netMsg->SetId(NETMSG_STATUSICON, GET_USER_MSG_ID(PLID, "StatusIcon", nullptr));
-				g_netMsg->SetId(NETMSG_DEATH, GET_USER_MSG_ID(PLID, "DeathMsg", nullptr));
-				g_netMsg->SetId(NETMSG_SCREENFADE, GET_USER_MSG_ID(PLID, "ScreenFade", nullptr));
-				g_netMsg->SetId(NETMSG_HLTV, GET_USER_MSG_ID(PLID, "HLTV", nullptr));
-				g_netMsg->SetId(NETMSG_TEXTMSG, GET_USER_MSG_ID(PLID, "TextMsg", nullptr));
-				//g_netMsg->SetId(NETMSG_SCOREINFO, GET_USER_MSG_ID(PLID, "ScoreInfo", nullptr));
-				//g_netMsg->SetId(NETMSG_BARTIME, GET_USER_MSG_ID(PLID, "BarTime", nullptr));
-				//g_netMsg->SetId(NETMSG_SENDAUDIO, GET_USER_MSG_ID(PLID, "SendAudio", nullptr));
-				//g_netMsg->SetId(NETMSG_SAYTEXT, GET_USER_MSG_ID(PLID, "SayText", nullptr));
-				//g_netMsg->SetId(NETMSG_BOTVOICE, GET_USER_MSG_ID(PLID, "BotVoice", nullptr));
-			}
+		if (g_netMsg->GetId(NETMSG_VGUI) == -1)
+		{
+			g_netMsg->SetId(NETMSG_VGUI, GET_USER_MSG_ID(PLID, "VGUIMenu", nullptr));
+			g_netMsg->SetId(NETMSG_SHOWMENU, GET_USER_MSG_ID(PLID, "ShowMenu", nullptr));
+			g_netMsg->SetId(NETMSG_WLIST, GET_USER_MSG_ID(PLID, "WeaponList", nullptr));
+			g_netMsg->SetId(NETMSG_CURWEAPON, GET_USER_MSG_ID(PLID, "CurWeapon", nullptr));
+			g_netMsg->SetId(NETMSG_AMMOX, GET_USER_MSG_ID(PLID, "AmmoX", nullptr));
+			g_netMsg->SetId(NETMSG_AMMOPICK, GET_USER_MSG_ID(PLID, "AmmoPickup", nullptr));
+			g_netMsg->SetId(NETMSG_DAMAGE, GET_USER_MSG_ID(PLID, "Damage", nullptr));
+			// g_netMsg->SetId(NETMSG_MONEY, GET_USER_MSG_ID(PLID, "Money", nullptr));
+			// g_netMsg->SetId(NETMSG_STATUSICON, GET_USER_MSG_ID(PLID, "StatusIcon", nullptr));
+			g_netMsg->SetId(NETMSG_DEATH, GET_USER_MSG_ID(PLID, "DeathMsg", nullptr));
+			g_netMsg->SetId(NETMSG_SCREENFADE, GET_USER_MSG_ID(PLID, "ScreenFade", nullptr));
+			g_netMsg->SetId(NETMSG_HLTV, GET_USER_MSG_ID(PLID, "HLTV", nullptr));
+			g_netMsg->SetId(NETMSG_TEXTMSG, GET_USER_MSG_ID(PLID, "TextMsg", nullptr));
+			// g_netMsg->SetId(NETMSG_SCOREINFO, GET_USER_MSG_ID(PLID, "ScoreInfo", nullptr));
+			// g_netMsg->SetId(NETMSG_BARTIME, GET_USER_MSG_ID(PLID, "BarTime", nullptr));
+			// g_netMsg->SetId(NETMSG_SENDAUDIO, GET_USER_MSG_ID(PLID, "SendAudio", nullptr));
+			// g_netMsg->SetId(NETMSG_SAYTEXT, GET_USER_MSG_ID(PLID, "SayText", nullptr));
+			// g_netMsg->SetId(NETMSG_BOTVOICE, GET_USER_MSG_ID(PLID, "BotVoice", nullptr));
+		}
 
-			if (msgDest == MSG_SPEC && msgType == g_netMsg->GetId(NETMSG_HLTV))
-				g_netMsg->SetMessage(NETMSG_HLTV);
+		if (msgDest == MSG_SPEC && msgType == g_netMsg->GetId(NETMSG_HLTV))
+			g_netMsg->SetMessage(NETMSG_HLTV);
 
-			g_netMsg->HandleMessageIfRequired(msgType, NETMSG_WLIST);
+		g_netMsg->HandleMessageIfRequired(msgType, NETMSG_WLIST);
 
-			if (msgDest == MSG_ALL)
-			{
-				//g_netMsg->HandleMessageIfRequired (msgType, NETMSG_SCOREINFO);
-				g_netMsg->HandleMessageIfRequired(msgType, NETMSG_DEATH);
+		if (msgDest == MSG_ALL)
+		{
+			// g_netMsg->HandleMessageIfRequired (msgType, NETMSG_SCOREINFO);
+			g_netMsg->HandleMessageIfRequired(msgType, NETMSG_DEATH);
 			//	g_netMsg->HandleMessageIfRequired(msgType, NETMSG_TEXTMSG);
-				
 
-				if (msgType == SVC_INTERMISSION)
+			if (msgType == SVC_INTERMISSION)
+			{
+				for (const auto &bot : g_botManager->m_bots)
 				{
-					for (const auto& bot : g_botManager->m_bots)
+					if (bot)
 					{
-						if (bot)
-						{
-							bot->m_isAlive = false;
-							cmemset(&bot->m_ammoInClip, 0, sizeof(bot->m_ammoInClip));
-							cmemset(&bot->m_ammo, 0, sizeof(bot->m_ammo));
-							bot->m_currentWeapon = 0;
-							bot->m_navNode.Clear();
-							bot->m_currentGoalIndex = -1;
-							bot->m_currentWaypointIndex = -1;
-							bot->m_destOrigin = bot->pev ? bot->pev->origin : nullvec;
-						}
+						bot->m_isAlive = false;
+						cmemset(&bot->m_ammoInClip, 0, sizeof(bot->m_ammoInClip));
+						cmemset(&bot->m_ammo, 0, sizeof(bot->m_ammo));
+						bot->m_currentWeapon = 0;
+						bot->m_navNode.Clear();
+						bot->m_currentGoalIndex = -1;
+						bot->m_currentWaypointIndex = -1;
+						bot->m_destOrigin = bot->pev ? bot->pev->origin : nullvec;
 					}
 				}
 			}
+		}
+		else
+		{
+			const int playerIndex = ENTINDEX(ed);
+			if (playerIndex > 0 && playerIndex < 33)
+				g_netMsg->SetPlayerIndex(playerIndex);
+
+			Bot *bot = g_botManager->GetBot(ed);
+
+			// is this message for a bot?
+			if (bot && bot->m_myself == ed)
+			{
+				g_netMsg->SetBot(bot);
+
+				// message handling is done in usermsg.cpp
+				g_netMsg->HandleMessageIfRequired(msgType, NETMSG_VGUI);
+				g_netMsg->HandleMessageIfRequired(msgType, NETMSG_CURWEAPON);
+				g_netMsg->HandleMessageIfRequired(msgType, NETMSG_AMMOX);
+				g_netMsg->HandleMessageIfRequired(msgType, NETMSG_AMMOPICK);
+				g_netMsg->HandleMessageIfRequired(msgType, NETMSG_DAMAGE);
+				// g_netMsg->HandleMessageIfRequired(msgType, NETMSG_MONEY);
+				// g_netMsg->HandleMessageIfRequired(msgType, NETMSG_STATUSICON);
+				g_netMsg->HandleMessageIfRequired(msgType, NETMSG_SCREENFADE);
+				// g_netMsg->HandleMessageIfRequired(msgType, NETMSG_BARTIME);
+				// g_netMsg->HandleMessageIfRequired(msgType, NETMSG_TEXTMSG);
+				g_netMsg->HandleMessageIfRequired(msgType, NETMSG_SHOWMENU);
+			}
 			else
 			{
-				const int playerIndex = ENTINDEX(ed);
-				if (playerIndex > 0 && playerIndex < 33)
-					g_netMsg->SetPlayerIndex(playerIndex);
-
-				Bot* bot = g_botManager->GetBot(ed);
-
-				// is this message for a bot?
-				if (bot && bot->m_myself == ed)
-				{
-					g_netMsg->SetBot(bot);
-
-					// message handling is done in usermsg.cpp
-					g_netMsg->HandleMessageIfRequired(msgType, NETMSG_VGUI);
-					g_netMsg->HandleMessageIfRequired(msgType, NETMSG_CURWEAPON);
-					g_netMsg->HandleMessageIfRequired(msgType, NETMSG_AMMOX);
-					g_netMsg->HandleMessageIfRequired(msgType, NETMSG_AMMOPICK);
-					g_netMsg->HandleMessageIfRequired(msgType, NETMSG_DAMAGE);
-					//g_netMsg->HandleMessageIfRequired(msgType, NETMSG_MONEY);
-					//g_netMsg->HandleMessageIfRequired(msgType, NETMSG_STATUSICON);
-					g_netMsg->HandleMessageIfRequired(msgType, NETMSG_SCREENFADE);
-					//g_netMsg->HandleMessageIfRequired(msgType, NETMSG_BARTIME);
-					//g_netMsg->HandleMessageIfRequired(msgType, NETMSG_TEXTMSG);
-					g_netMsg->HandleMessageIfRequired(msgType, NETMSG_SHOWMENU);
-				}
-				else
-				{
-					g_netMsg->HandleMessageIfRequired(msgType, NETMSG_CURWEAPON);
-				}
+				g_netMsg->HandleMessageIfRequired(msgType, NETMSG_CURWEAPON);
 			}
+		}
 
-			RETURN_META(MRES_IGNORED);
+		RETURN_META(MRES_IGNORED);
 	};
 
 	functionTable->pfnMessageEnd = [](void)
@@ -2669,53 +2678,53 @@ exportc int GetEngineFunctions(enginefuncs_t* functionTable, int* /*interfaceVer
 
 	functionTable->pfnWriteByte = [](int value)
 	{
-		g_netMsg->Execute(reinterpret_cast<void*>(&value));
+		g_netMsg->Execute(reinterpret_cast<void *>(&value));
 		RETURN_META(MRES_IGNORED);
 	};
 
 	functionTable->pfnWriteChar = [](int value)
 	{
-		g_netMsg->Execute(reinterpret_cast<void*>(&value));
+		g_netMsg->Execute(reinterpret_cast<void *>(&value));
 		RETURN_META(MRES_IGNORED);
 	};
 
 	functionTable->pfnWriteShort = [](int value)
 	{
-		g_netMsg->Execute(reinterpret_cast<void*>(&value));
+		g_netMsg->Execute(reinterpret_cast<void *>(&value));
 		RETURN_META(MRES_IGNORED);
 	};
 
 	functionTable->pfnWriteLong = [](int value)
 	{
-		g_netMsg->Execute(reinterpret_cast<void*>(&value));
+		g_netMsg->Execute(reinterpret_cast<void *>(&value));
 		RETURN_META(MRES_IGNORED);
 	};
 
 	functionTable->pfnWriteAngle = [](float value)
 	{
-		g_netMsg->Execute(reinterpret_cast<void*>(&value));
+		g_netMsg->Execute(reinterpret_cast<void *>(&value));
 		RETURN_META(MRES_IGNORED);
 	};
 
 	functionTable->pfnWriteCoord = [](float value)
 	{
-		g_netMsg->Execute(reinterpret_cast<void*>(&value));
+		g_netMsg->Execute(reinterpret_cast<void *>(&value));
 		RETURN_META(MRES_IGNORED);
 	};
 
-	functionTable->pfnWriteString = [](const char* sz)
+	functionTable->pfnWriteString = [](const char *sz)
 	{
-		g_netMsg->Execute(reinterpret_cast<void*>(&sz));
+		g_netMsg->Execute(reinterpret_cast<void *>(&sz));
 		RETURN_META(MRES_IGNORED);
 	};
 
 	functionTable->pfnWriteEntity = [](int value)
 	{
-		g_netMsg->Execute(reinterpret_cast<void*>(&value));
+		g_netMsg->Execute(reinterpret_cast<void *>(&value));
 		RETURN_META(MRES_IGNORED);
 	};
 
-	functionTable->pfnClientPrintf = [](edict_t* ent, PRINT_TYPE printType, const char* message)
+	functionTable->pfnClientPrintf = [](edict_t *ent, PRINT_TYPE printType, const char *message)
 	{
 		// this function prints the text message string pointed to by message by the client side of
 		// the client entity pointed to by ent, in a manner depending of printType (print_console,
@@ -2748,7 +2757,7 @@ exportc int GetEngineFunctions(enginefuncs_t* functionTable, int* /*interfaceVer
 		RETURN_META_VALUE(MRES_IGNORED, 0);
 	};
 
-	functionTable->pfnGetPlayerAuthId = [](edict_t* e) -> const char*
+	functionTable->pfnGetPlayerAuthId = [](edict_t *e) -> const char *
 	{
 		if (IsValidBot(e))
 			RETURN_META_VALUE(MRES_SUPERCEDE, "BOT");
@@ -2756,7 +2765,7 @@ exportc int GetEngineFunctions(enginefuncs_t* functionTable, int* /*interfaceVer
 		RETURN_META_VALUE(MRES_IGNORED, 0);
 	};
 
-	functionTable->pfnGetPlayerWONId = [](edict_t* e) -> unsigned int
+	functionTable->pfnGetPlayerWONId = [](edict_t *e) -> unsigned int
 	{
 		if (IsValidBot(e))
 			RETURN_META_VALUE(MRES_SUPERCEDE, 0);
@@ -2767,7 +2776,7 @@ exportc int GetEngineFunctions(enginefuncs_t* functionTable, int* /*interfaceVer
 	return true;
 }
 
-exportc int Meta_Query(char* ifvers, plugin_info_t** pPlugInfo, mutil_funcs_t* pMetaUtilFuncs)
+exportc int Meta_Query(char *ifvers, plugin_info_t **pPlugInfo, mutil_funcs_t *pMetaUtilFuncs)
 {
 	// this function is the first function ever called by metamod in the plugin DLL. Its purpose
 	// is for metamod to retrieve basic information about the plugin, such as its meta-interface
@@ -2811,7 +2820,7 @@ exportc int Meta_Query(char* ifvers, plugin_info_t** pPlugInfo, mutil_funcs_t* p
 	return true; // tell metamod this plugin looks safe
 }
 
-exportc int Meta_Attach(PLUG_LOADTIME now, metamod_funcs_t* functionTable, meta_globals_t* pMGlobals, gamedll_funcs_t* pGamedllFuncs)
+exportc int Meta_Attach(PLUG_LOADTIME now, metamod_funcs_t *functionTable, meta_globals_t *pMGlobals, gamedll_funcs_t *pGamedllFuncs)
 {
 	// this function is called when metamod attempts to load the plugin. Since it's the place
 	// where we can tell if the plugin will be allowed to run or not, we wait until here to make
@@ -2851,7 +2860,7 @@ exportc int Meta_Detach(PLUG_LOADTIME now, PL_UNLOAD_REASON reason)
 	return true;
 }
 
-exportc int GetEngineFunctions_Post(enginefuncs_t* functionTable, int* /*interfaceVersion*/)
+exportc int GetEngineFunctions_Post(enginefuncs_t *functionTable, int * /*interfaceVersion*/)
 {
 	cmemset(functionTable, 0, sizeof(enginefuncs_t));
 	SemiclipSetEnginePostHookTable(functionTable);
@@ -2883,7 +2892,7 @@ C_DLLEXPORT int Amxx_IsEBot(int index)
 C_DLLEXPORT int Amxx_EBotSeesEnemy(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot && amxxbot->m_hasEnemiesNear)
 		return 1;
 
@@ -2893,7 +2902,7 @@ C_DLLEXPORT int Amxx_EBotSeesEnemy(int index)
 C_DLLEXPORT int Amxx_EBotSeesEntity(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot && amxxbot->m_hasEntitiesNear)
 		return 1;
 
@@ -2903,7 +2912,7 @@ C_DLLEXPORT int Amxx_EBotSeesEntity(int index)
 C_DLLEXPORT int Amxx_EBotSeesFriend(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot && amxxbot->m_hasFriendsNear)
 		return 1;
 
@@ -2913,7 +2922,7 @@ C_DLLEXPORT int Amxx_EBotSeesFriend(int index)
 C_DLLEXPORT int Amxx_EBotGetEnemy(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot && !FNullEnt(amxxbot->m_nearestEnemy))
 		return ENTINDEX(amxxbot->m_nearestEnemy) - 1;
 
@@ -2923,7 +2932,7 @@ C_DLLEXPORT int Amxx_EBotGetEnemy(int index)
 C_DLLEXPORT int Amxx_EBotGetEntity(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot && !FNullEnt(amxxbot->m_nearestEntity))
 		return ENTINDEX(amxxbot->m_nearestEntity) - 1;
 
@@ -2933,7 +2942,7 @@ C_DLLEXPORT int Amxx_EBotGetEntity(int index)
 C_DLLEXPORT int Amxx_EBotGetFriend(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot && !FNullEnt(amxxbot->m_nearestFriend))
 		return ENTINDEX(amxxbot->m_nearestFriend) - 1;
 
@@ -2943,10 +2952,10 @@ C_DLLEXPORT int Amxx_EBotGetFriend(int index)
 C_DLLEXPORT void Amxx_EBotSetEnemy(int index, int ent)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 	{
-		edict_t* amxxent = INDEXENT(ent);
+		edict_t *amxxent = INDEXENT(ent);
 		if (!FNullEnt(amxxent))
 		{
 			amxxbot->m_hasEnemiesNear = true;
@@ -2960,10 +2969,10 @@ C_DLLEXPORT void Amxx_EBotSetEnemy(int index, int ent)
 C_DLLEXPORT void Amxx_EBotSetEntity(int index, int ent)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 	{
-		edict_t* amxxent = INDEXENT(ent);
+		edict_t *amxxent = INDEXENT(ent);
 		if (!FNullEnt(amxxent))
 		{
 			amxxbot->m_hasEntitiesNear = true;
@@ -2977,10 +2986,10 @@ C_DLLEXPORT void Amxx_EBotSetEntity(int index, int ent)
 C_DLLEXPORT void Amxx_EBotSetFriend(int index, int ent)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 	{
-		edict_t* amxxent = INDEXENT(ent);
+		edict_t *amxxent = INDEXENT(ent);
 		if (!FNullEnt(amxxent))
 		{
 			amxxbot->m_hasFriendsNear = true;
@@ -2994,7 +3003,7 @@ C_DLLEXPORT void Amxx_EBotSetFriend(int index, int ent)
 C_DLLEXPORT float Amxx_EBotGetEnemyDistance(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return amxxbot->m_enemyDistance;
 
@@ -3004,7 +3013,7 @@ C_DLLEXPORT float Amxx_EBotGetEnemyDistance(int index)
 C_DLLEXPORT float Amxx_EBotGetEntityDistance(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return amxxbot->m_entityDistance;
 
@@ -3014,7 +3023,7 @@ C_DLLEXPORT float Amxx_EBotGetEntityDistance(int index)
 C_DLLEXPORT float Amxx_EBotGetFriendDistance(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return amxxbot->m_friendDistance;
 
@@ -3024,7 +3033,7 @@ C_DLLEXPORT float Amxx_EBotGetFriendDistance(int index)
 C_DLLEXPORT void Amxx_EBotSetLookAt(int index, Vector look, Vector vel)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 	{
 		amxxbot->LookAt(look, vel);
@@ -3035,7 +3044,7 @@ C_DLLEXPORT void Amxx_EBotSetLookAt(int index, Vector look, Vector vel)
 C_DLLEXPORT int Amxx_EBotGetCurrentProcess(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return static_cast<int>(amxxbot->m_currentProcess);
 
@@ -3045,7 +3054,7 @@ C_DLLEXPORT int Amxx_EBotGetCurrentProcess(int index)
 C_DLLEXPORT int Amxx_EBotGetRememberedProcess(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return static_cast<int>(amxxbot->m_currentProcess);
 
@@ -3055,7 +3064,7 @@ C_DLLEXPORT int Amxx_EBotGetRememberedProcess(int index)
 C_DLLEXPORT float Amxx_EBotGetCurrentProcessTime(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return amxxbot->m_currentProcessTime - engine->GetTime();
 
@@ -3065,7 +3074,7 @@ C_DLLEXPORT float Amxx_EBotGetCurrentProcessTime(int index)
 C_DLLEXPORT float Amxx_EBotGetRememberedProcessTime(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return amxxbot->m_rememberedProcessTime - engine->GetTime();
 
@@ -3075,7 +3084,7 @@ C_DLLEXPORT float Amxx_EBotGetRememberedProcessTime(int index)
 C_DLLEXPORT int Amxx_EBotSetCurrentProcess(int index, int process, int remember, float time)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot && amxxbot->SetProcess(static_cast<Process>(process), "amxx api", static_cast<bool>(remember), engine->GetTime() + time))
 		return 1;
 
@@ -3085,7 +3094,7 @@ C_DLLEXPORT int Amxx_EBotSetCurrentProcess(int index, int process, int remember,
 C_DLLEXPORT void Amxx_EBotForceCurrentProcess(int index, int process)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 	{
 		amxxbot->EndProcess(amxxbot->m_currentProcess);
@@ -3098,7 +3107,7 @@ C_DLLEXPORT void Amxx_EBotForceCurrentProcess(int index, int process)
 C_DLLEXPORT void Amxx_EBotFinishCurrentProcess(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		amxxbot->FinishCurrentProcess("amxx api");
 }
@@ -3106,7 +3115,7 @@ C_DLLEXPORT void Amxx_EBotFinishCurrentProcess(int index)
 C_DLLEXPORT int Amxx_EBotOverrideCurrentProcess(int index, int remember, float time, int customID, int defaultLookAI, int defaultChecks)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 	{
 		if (amxxbot->SetProcess(Process::Override, "amxx api", static_cast<bool>(remember), engine->GetTime() + time))
@@ -3124,7 +3133,7 @@ C_DLLEXPORT int Amxx_EBotOverrideCurrentProcess(int index, int remember, float t
 C_DLLEXPORT int Amxx_EBotGetOverrideProcessID(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return amxxbot->m_overrideID;
 
@@ -3134,7 +3143,7 @@ C_DLLEXPORT int Amxx_EBotGetOverrideProcessID(int index)
 C_DLLEXPORT int Amxx_EBotHasOverrideChecks(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return amxxbot->m_overrideDefaultChecks;
 
@@ -3144,7 +3153,7 @@ C_DLLEXPORT int Amxx_EBotHasOverrideChecks(int index)
 C_DLLEXPORT int Amxx_EBotHasOverrideLookAI(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return amxxbot->m_overrideDefaultLookAI;
 
@@ -3154,7 +3163,7 @@ C_DLLEXPORT int Amxx_EBotHasOverrideLookAI(int index)
 C_DLLEXPORT void Amxx_EBotForceFireWeapon(int index, float targetDistance)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		amxxbot->FireWeapon(targetDistance);
 }
@@ -3162,7 +3171,7 @@ C_DLLEXPORT void Amxx_EBotForceFireWeapon(int index, float targetDistance)
 C_DLLEXPORT void Amxx_EBotLookAtAround(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		amxxbot->LookAtAround();
 }
@@ -3170,7 +3179,7 @@ C_DLLEXPORT void Amxx_EBotLookAtAround(int index)
 C_DLLEXPORT void Amxx_EBotCallNewRound(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		amxxbot->BotSpawned();
 }
@@ -3230,7 +3239,7 @@ C_DLLEXPORT int Amxx_EBotIsClientAlive(int index)
 C_DLLEXPORT int Amxx_EBotIsEnemyReachable(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return static_cast<int>(amxxbot->m_isEnemyReachable);
 
@@ -3240,7 +3249,7 @@ C_DLLEXPORT int Amxx_EBotIsEnemyReachable(int index)
 C_DLLEXPORT void Amxx_EBotSetEnemyReachable(int index, int reachable)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		amxxbot->m_isEnemyReachable = static_cast<bool>(reachable);
 }
@@ -3248,7 +3257,7 @@ C_DLLEXPORT void Amxx_EBotSetEnemyReachable(int index, int reachable)
 C_DLLEXPORT int Amxx_EBotIsStuck(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return static_cast<int>(amxxbot->m_isStuck);
 
@@ -3258,7 +3267,7 @@ C_DLLEXPORT int Amxx_EBotIsStuck(int index)
 C_DLLEXPORT float Amxx_EBotGetStuckTime(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return amxxbot->m_stuckTime;
 
@@ -3268,7 +3277,7 @@ C_DLLEXPORT float Amxx_EBotGetStuckTime(int index)
 C_DLLEXPORT int Amxx_EBotGetAmmo(int index, int weapon)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot && weapon >= 0 && weapon <= Const_MaxWeapons && amxxbot->m_ammo[weapon])
 		return amxxbot->m_ammo[weapon];
 
@@ -3278,7 +3287,7 @@ C_DLLEXPORT int Amxx_EBotGetAmmo(int index, int weapon)
 C_DLLEXPORT int Amxx_EBotGetAmmoInClip(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return amxxbot->GetAmmoInClip();
 
@@ -3288,7 +3297,7 @@ C_DLLEXPORT int Amxx_EBotGetAmmoInClip(int index)
 C_DLLEXPORT int Amxx_EBotGetCurrentWeapon(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return amxxbot->m_currentWeapon;
 
@@ -3298,7 +3307,7 @@ C_DLLEXPORT int Amxx_EBotGetCurrentWeapon(int index)
 C_DLLEXPORT void Amxx_EBotSelectKnife(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		amxxbot->SelectKnife();
 }
@@ -3306,7 +3315,7 @@ C_DLLEXPORT void Amxx_EBotSelectKnife(int index)
 C_DLLEXPORT void Amxx_EBotBestWeapon(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		amxxbot->SelectBestWeapon();
 }
@@ -3314,7 +3323,7 @@ C_DLLEXPORT void Amxx_EBotBestWeapon(int index)
 C_DLLEXPORT int Amxx_EBotIsSlowThink(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return static_cast<int>(amxxbot->m_isSlowThink);
 
@@ -3324,7 +3333,7 @@ C_DLLEXPORT int Amxx_EBotIsSlowThink(int index)
 C_DLLEXPORT void Amxx_EBotSetSlowThink(int index, int slowThink)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		amxxbot->m_isSlowThink = static_cast<bool>(slowThink);
 }
@@ -3332,7 +3341,7 @@ C_DLLEXPORT void Amxx_EBotSetSlowThink(int index, int slowThink)
 C_DLLEXPORT int Amxx_EBotIsZombie(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return static_cast<int>(amxxbot->m_isZombieBot);
 
@@ -3342,7 +3351,7 @@ C_DLLEXPORT int Amxx_EBotIsZombie(int index)
 C_DLLEXPORT void Amxx_EBotSetZombie(int index, int zombie)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 	{
 		const bool wasZombie = amxxbot->m_isZombieBot;
@@ -3360,7 +3369,7 @@ C_DLLEXPORT void Amxx_EBotSetZombie(int index, int zombie)
 C_DLLEXPORT int Amxx_EBotIsAlive(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return static_cast<int>(amxxbot->m_isAlive);
 
@@ -3370,7 +3379,7 @@ C_DLLEXPORT int Amxx_EBotIsAlive(int index)
 C_DLLEXPORT void Amxx_EBotSetAlive(int index, int alive)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		amxxbot->m_isAlive = static_cast<bool>(alive);
 }
@@ -3380,7 +3389,7 @@ C_DLLEXPORT int Amxx_EBotGetWaypointNumer(void)
 	return static_cast<int>(g_numWaypoints);
 }
 
-C_DLLEXPORT void Amxx_EBotGetWaypointOrigin(int index, Vector** origin)
+C_DLLEXPORT void Amxx_EBotGetWaypointOrigin(int index, Vector **origin)
 {
 	if (!origin)
 		return;
@@ -3389,14 +3398,14 @@ C_DLLEXPORT void Amxx_EBotGetWaypointOrigin(int index, Vector** origin)
 	if (!IsValidWaypoint(index))
 		return;
 
-	Path* path = g_waypoint->GetPath(index);
+	Path *path = g_waypoint->GetPath(index);
 	if (!path)
 		return;
 
 	*origin = &path->origin;
 }
 
-C_DLLEXPORT void Amxx_EBotGetWaypointFlags(int index, int** flags)
+C_DLLEXPORT void Amxx_EBotGetWaypointFlags(int index, int **flags)
 {
 	if (!flags)
 		return;
@@ -3405,7 +3414,7 @@ C_DLLEXPORT void Amxx_EBotGetWaypointFlags(int index, int** flags)
 	if (!IsValidWaypoint(index))
 		return;
 
-	Path* path = g_waypoint->GetPath(index);
+	Path *path = g_waypoint->GetPath(index);
 	if (!path)
 		return;
 
@@ -3414,7 +3423,7 @@ C_DLLEXPORT void Amxx_EBotGetWaypointFlags(int index, int** flags)
 	*flags = &value;
 }
 
-C_DLLEXPORT void Amxx_EBotGetWaypointRadius(int index, int** radius)
+C_DLLEXPORT void Amxx_EBotGetWaypointRadius(int index, int **radius)
 {
 	if (!radius)
 		return;
@@ -3423,7 +3432,7 @@ C_DLLEXPORT void Amxx_EBotGetWaypointRadius(int index, int** radius)
 	if (!IsValidWaypoint(index))
 		return;
 
-	Path* path = g_waypoint->GetPath(index);
+	Path *path = g_waypoint->GetPath(index);
 	if (!path)
 		return;
 
@@ -3432,7 +3441,7 @@ C_DLLEXPORT void Amxx_EBotGetWaypointRadius(int index, int** radius)
 	*radius = &value;
 }
 
-C_DLLEXPORT void Amxx_EBotGetWaypointMesh(int index, int** mesh)
+C_DLLEXPORT void Amxx_EBotGetWaypointMesh(int index, int **mesh)
 {
 	if (!mesh)
 		return;
@@ -3441,7 +3450,7 @@ C_DLLEXPORT void Amxx_EBotGetWaypointMesh(int index, int** mesh)
 	if (!IsValidWaypoint(index))
 		return;
 
-	Path* path = g_waypoint->GetPath(index);
+	Path *path = g_waypoint->GetPath(index);
 	if (!path)
 		return;
 
@@ -3450,7 +3459,7 @@ C_DLLEXPORT void Amxx_EBotGetWaypointMesh(int index, int** mesh)
 	*mesh = &value;
 }
 
-C_DLLEXPORT void Amxx_EBotGetWaypointConnections(int index2, int** coni, int num)
+C_DLLEXPORT void Amxx_EBotGetWaypointConnections(int index2, int **coni, int num)
 {
 	if (!coni)
 		return;
@@ -3459,7 +3468,7 @@ C_DLLEXPORT void Amxx_EBotGetWaypointConnections(int index2, int** coni, int num
 	if (!IsValidWaypoint(index2) || num < 0 || num >= Const_MaxPathIndex)
 		return;
 
-	Path* path = g_waypoint->GetPath(index2);
+	Path *path = g_waypoint->GetPath(index2);
 	if (!path)
 		return;
 
@@ -3468,7 +3477,7 @@ C_DLLEXPORT void Amxx_EBotGetWaypointConnections(int index2, int** coni, int num
 	*coni = &value;
 }
 
-C_DLLEXPORT void Amxx_EBotGetWaypointConnectionFlags(int index, int** coni, int num)
+C_DLLEXPORT void Amxx_EBotGetWaypointConnectionFlags(int index, int **coni, int num)
 {
 	if (!coni)
 		return;
@@ -3477,7 +3486,7 @@ C_DLLEXPORT void Amxx_EBotGetWaypointConnectionFlags(int index, int** coni, int 
 	if (!IsValidWaypoint(index) || num < 0 || num >= Const_MaxPathIndex)
 		return;
 
-	Path* path = g_waypoint->GetPath(index);
+	Path *path = g_waypoint->GetPath(index);
 	if (!path)
 		return;
 
@@ -3486,7 +3495,7 @@ C_DLLEXPORT void Amxx_EBotGetWaypointConnectionFlags(int index, int** coni, int 
 	*coni = &value;
 }
 
-C_DLLEXPORT void Amxx_EBotGetWaypointGravity(int index, float** gravity)
+C_DLLEXPORT void Amxx_EBotGetWaypointGravity(int index, float **gravity)
 {
 	if (!gravity)
 		return;
@@ -3495,7 +3504,7 @@ C_DLLEXPORT void Amxx_EBotGetWaypointGravity(int index, float** gravity)
 	if (!IsValidWaypoint(index))
 		return;
 
-	Path* path = g_waypoint->GetPath(index);
+	Path *path = g_waypoint->GetPath(index);
 	if (!path)
 		return;
 
@@ -3507,7 +3516,7 @@ C_DLLEXPORT void Amxx_EBotGetWaypointGravity(int index, float** gravity)
 C_DLLEXPORT void Amxx_EBotMoveTo(int index, Vector origin, int checkStuck)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		amxxbot->MoveTo(origin, checkStuck);
 }
@@ -3515,7 +3524,7 @@ C_DLLEXPORT void Amxx_EBotMoveTo(int index, Vector origin, int checkStuck)
 C_DLLEXPORT void Amxx_EBotMoveOut(int index, Vector origin, int checkStuck)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		amxxbot->MoveOut(origin, checkStuck);
 }
@@ -3523,7 +3532,7 @@ C_DLLEXPORT void Amxx_EBotMoveOut(int index, Vector origin, int checkStuck)
 C_DLLEXPORT void Amxx_EBotFindPathTo(int index, int goal)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 	{
 		amxxbot->m_currentGoalIndex = static_cast<int16_t>(goal);
@@ -3534,7 +3543,7 @@ C_DLLEXPORT void Amxx_EBotFindPathTo(int index, int goal)
 C_DLLEXPORT void Amxx_EBotFindShortestPathTo(int index, int goal)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 	{
 		amxxbot->m_currentGoalIndex = static_cast<int16_t>(goal);
@@ -3545,7 +3554,7 @@ C_DLLEXPORT void Amxx_EBotFindShortestPathTo(int index, int goal)
 C_DLLEXPORT int Amxx_EBotGetCurrentWaypoint(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return static_cast<int>(amxxbot->m_currentWaypointIndex);
 
@@ -3555,7 +3564,7 @@ C_DLLEXPORT int Amxx_EBotGetCurrentWaypoint(int index)
 C_DLLEXPORT int Amxx_EBotGetGoalWaypoint(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return static_cast<int>(amxxbot->m_currentGoalIndex);
 
@@ -3565,7 +3574,7 @@ C_DLLEXPORT int Amxx_EBotGetGoalWaypoint(int index)
 C_DLLEXPORT void Amxx_EBotSetCurrentWaypoint(int index, int waypoint)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		amxxbot->ChangeWptIndex(static_cast<int16_t>(waypoint));
 }
@@ -3573,7 +3582,7 @@ C_DLLEXPORT void Amxx_EBotSetCurrentWaypoint(int index, int waypoint)
 C_DLLEXPORT void Amxx_EBotSetGoalWaypoint(int index, int waypoint)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		amxxbot->m_zhCampPointIndex = amxxbot->m_currentGoalIndex = static_cast<int16_t>(waypoint);
 }
@@ -3581,7 +3590,7 @@ C_DLLEXPORT void Amxx_EBotSetGoalWaypoint(int index, int waypoint)
 C_DLLEXPORT int Amxx_EBotGetCampWaypoint(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return static_cast<int>(amxxbot->m_zhCampPointIndex);
 
@@ -3591,7 +3600,7 @@ C_DLLEXPORT int Amxx_EBotGetCampWaypoint(int index)
 C_DLLEXPORT int Amxx_EBotGetMeshWaypoint(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return static_cast<int>(amxxbot->m_myMeshWaypoint);
 
@@ -3601,7 +3610,7 @@ C_DLLEXPORT int Amxx_EBotGetMeshWaypoint(int index)
 C_DLLEXPORT int Amxx_EBotCanFollowPath(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return static_cast<int>(amxxbot->m_navNode.CanFollowPath());
 
@@ -3611,7 +3620,7 @@ C_DLLEXPORT int Amxx_EBotCanFollowPath(int index)
 C_DLLEXPORT void Amxx_EBotFollowPath(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		amxxbot->FollowPath();
 }
@@ -3619,7 +3628,7 @@ C_DLLEXPORT void Amxx_EBotFollowPath(int index)
 C_DLLEXPORT void Amxx_EBotStopFollowingPath(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		amxxbot->m_navNode.Stop();
 }
@@ -3627,7 +3636,7 @@ C_DLLEXPORT void Amxx_EBotStopFollowingPath(int index)
 C_DLLEXPORT void Amxx_EBotShiftPath(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		amxxbot->m_navNode.Shift();
 }
@@ -3635,7 +3644,7 @@ C_DLLEXPORT void Amxx_EBotShiftPath(int index)
 C_DLLEXPORT void Amxx_EBotClearPath(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		amxxbot->m_navNode.Clear();
 }
@@ -3643,7 +3652,7 @@ C_DLLEXPORT void Amxx_EBotClearPath(int index)
 C_DLLEXPORT int Amxx_EBotGetPath(int index, int path)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return static_cast<int>(amxxbot->m_navNode.Get(path));
 
@@ -3653,7 +3662,7 @@ C_DLLEXPORT int Amxx_EBotGetPath(int index, int path)
 C_DLLEXPORT int Amxx_EBotGetPathLength(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot)
 		return amxxbot->m_navNode.Length();
 
@@ -3719,7 +3728,7 @@ C_DLLEXPORT int Amxx_EBotIsMatrixReady(void)
 C_DLLEXPORT int Amxx_EBotIsCamping(int index)
 {
 	index--;
-	Bot* amxxbot = g_botManager->GetBot(index);
+	Bot *amxxbot = g_botManager->GetBot(index);
 	if (amxxbot && (amxxbot->m_currentWaypointIndex == amxxbot->m_zhCampPointIndex || amxxbot->m_currentWaypointIndex == amxxbot->m_myMeshWaypoint))
 		return 1;
 
@@ -3737,7 +3746,7 @@ C_DLLEXPORT int Amxx_EBotRegisterEnemyEntity(int index, int targetMask)
 
 	for (int16_t i = 0; i < g_entities.Size(); i++)
 	{
-		EnemyEntityEntry& enemyEntity = g_entities.Get(i);
+		EnemyEntityEntry &enemyEntity = g_entities.Get(i);
 		if (enemyEntity.index == index)
 		{
 			enemyEntity.targetMask = targetMask;
@@ -3783,7 +3792,7 @@ C_DLLEXPORT void Amxx_EBotClearRegisteredEnemyEntities(void)
 	cmemset(g_entityTargetMask, 0, sizeof(g_entityTargetMask));
 }
 
-DLL_GIVEFNPTRSTODLL GiveFnptrsToDll(enginefuncs_t* functionTable, globalvars_t* pGlobals)
+DLL_GIVEFNPTRSTODLL GiveFnptrsToDll(enginefuncs_t *functionTable, globalvars_t *pGlobals)
 {
 	// this is the very first function that is called in the game DLL by the engine. Its purpose
 	// is to set the functions interfacing up, by exchanging the functionTable function list
@@ -3804,25 +3813,24 @@ DLL_GIVEFNPTRSTODLL GiveFnptrsToDll(enginefuncs_t* functionTable, globalvars_t* 
 		char desc[256];
 		Game modType;
 	} s_supportedMods[] =
-	{
-		{ "cstrike", "cs_i386.so", "mp.dll", "Counter-Strike v1.6", Game::CStrike },
-		{ "cstrike", "cs.so", "mp.dll", "Counter-Strike v1.6 (Newer)", Game::CStrike },
-		{ "czero", "cs_i386.so", "mp.dll", "Counter-Strike: Condition Zero", Game::CZero },
-		{ "czero", "cs.so", "mp.dll", "Counter-Strike: Condition Zero (Newer)", Game::CZero },
-		{ "", "", "", "", Game::CStrike }
-	};
+		{
+			{"cstrike", "cs_i386.so", "mp.dll", "Counter-Strike v1.6", Game::CStrike},
+			{"cstrike", "cs.so", "mp.dll", "Counter-Strike v1.6 (Newer)", Game::CStrike},
+			{"czero", "cs_i386.so", "mp.dll", "Counter-Strike: Condition Zero", Game::CZero},
+			{"czero", "cs.so", "mp.dll", "Counter-Strike: Condition Zero (Newer)", Game::CZero},
+			{"", "", "", "", Game::CStrike}};
 
 	// get the engine functions from the engine...
 	cmemcpy(&g_engfuncs, functionTable, sizeof(enginefuncs_t));
 	g_pGlobals = pGlobals;
 
-	ModSupport* knownMod = nullptr;
+	ModSupport *knownMod = nullptr;
 	char gameDLLName[256];
 
 	int i;
 	for (i = 0; i < sizeof(s_supportedMods); i++)
 	{
-		ModSupport* mod = &s_supportedMods[i];
+		ModSupport *mod = &s_supportedMods[i];
 		if (!cstrcmp(mod->name, GetModName()))
 		{
 			knownMod = mod;

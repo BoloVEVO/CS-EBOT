@@ -23,6 +23,7 @@
 //
 
 #include "../include/core.h"
+#include "../include/perf.h"
 #include <cstddef>
 #include <sys/stat.h>
 #include "../include/tinythread.h"
@@ -1575,6 +1576,7 @@ int16_t Waypoint::FindFarest(const Vector& origin, float maxDistance)
 
 int16_t Waypoint::FindNearest(const Vector& origin, float minDistance)
 {
+  BotPerf::Scope perfScope(BotPerf::Metric::FindNearest, nullptr, 2);
 	if (g_numWaypoints < 165)
 		return FindNearestSlow(origin, minDistance);
 
@@ -1625,6 +1627,7 @@ int16_t Waypoint::FindNearestSlow(const Vector& origin, float minDistance)
 
 int16_t Waypoint::FindNearestToEnt(const Vector& origin, float minDistance, edict_t* entity)
 {
+  BotPerf::Scope perfScope(BotPerf::Metric::FindNearestToEnt, nullptr, 2);
 	if (g_numWaypoints < 165)
 		return FindNearestToEntSlow(origin, minDistance, entity);
 
@@ -3841,6 +3844,7 @@ bool Waypoint::IsNodeReachableAnalyze(const Vector& src, const Vector& destinati
 
 bool Waypoint::MustJump(const Vector src, const Vector destination)
 {
+  BotPerf::Scope perfScope(BotPerf::Metric::MustJump, nullptr, 2);
 	Vector center = src + destination;
 	center *= 0.5f;
 	if (POINT_CONTENTS(src) == CONTENTS_WATER && POINT_CONTENTS(center) == CONTENTS_WATER && POINT_CONTENTS(destination) == CONTENTS_WATER)

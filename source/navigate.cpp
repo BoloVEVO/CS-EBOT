@@ -23,6 +23,7 @@
 //
 
 #include "../include/core.h"
+#include "../include/perf.h"
 constexpr int16_t pMax = static_cast<int16_t>(Const_MaxPathIndex);
 
 ConVar ebot_zombies_as_path_cost("ebot_zombie_count_as_path_cost", "1");
@@ -272,6 +273,7 @@ static inline bool IsZombieNearHumanPathWaypoint(const Path &path) {
 }
 
 int16_t Bot::FindGoalZombie(void) {
+  BotPerf::Scope perfScope(BotPerf::Metric::FindGoalZombie, this, 1);
   if (g_waypoint->m_terrorPoints.IsEmpty()) {
     m_currentGoalIndex =
         static_cast<int16_t>(crandomint(0, g_numWaypoints - 1));
@@ -492,6 +494,7 @@ bool Bot::FindNearestValidHumanCampGoal(void) {
 }
 
 void Bot::MoveTo(const Vector &targetPosition, const bool checkStuck) {
+  BotPerf::Scope perfScope(BotPerf::Metric::MoveTo, this, 1);
   const Vector directionOld =
       (targetPosition + pev->velocity * -m_frameInterval) -
       (pev->origin + pev->velocity * m_frameInterval);
@@ -534,6 +537,7 @@ bool Bot::IsWaitUntilGroundBlocked(void) {
 
 // this function is a main path navigation
 void Bot::DoWaypointNav(void) {
+  BotPerf::Scope perfScope(BotPerf::Metric::DoWaypointNav, this, 1);
   m_destOrigin = m_waypointOrigin;
   const float time = engine->GetTime();
   if (IsLadderJumpNoInputActive(time)) {
@@ -1648,6 +1652,7 @@ struct HeapNode {
   float priority{0.0f};
 };
 CArray<HeapNode> heapNode{2};
+CArray<int16_t> heapPosition{2};
 
 class PriorityQueue {
 public:
@@ -1658,15 +1663,16 @@ public:
   inline void InsertLowest(const int16_t value, const float priority);
   inline int16_t RemoveLowest(void);
   inline bool Setup(void) {
-    if (heapNode.NotAllocated()) {
-      heapNode.Resize(g_numWaypoints, true);
+    if ((heapNode.NotAllocated() || heapNode.Capacity() != g_numWaypoints) &&
+        !heapNode.Resize(g_numWaypoints, true))
       return false;
-    }
 
-    if (heapNode.Capacity() != g_numWaypoints) {
-      heapNode.Resize(g_numWaypoints, true);
+    if ((heapPosition.NotAllocated() || heapPosition.Capacity() != g_numWaypoints) &&
+        !heapPosition.Resize(g_numWaypoints, true))
       return false;
-    }
+
+    for (int16_t i = 0; i < g_numWaypoints; i++)
+      heapPosition[i] = -1;
 
     m_size = 0;
     return true;
@@ -1682,14 +1688,23 @@ PriorityQueue::~PriorityQueue(void) { m_size = 0; }
 
 // inserts a value into the priority queue
 void PriorityQueue::InsertLowest(const int16_t value, const float priority) {
-  heapNode[m_size].priority = priority;
-  heapNode[m_size].id = value;
+  // Improve an existing entry instead of filling the heap with duplicates.
+  int16_t child = heapPosition[value];
+  if (child >= 0) {
+    if (heapNode[child].priority <= priority)
+      return;
 
-  int16_t child;
+    heapNode[child].priority = priority;
+  } else {
+    child = m_size++;
+    heapNode[child].priority = priority;
+    heapNode[child].id = value;
+    heapPosition[value] = child;
+  }
+
   int16_t parent;
   HeapNode temp;
 
-  child = ++m_size - 1;
   while (child > 0) {
     parent = (child - 1) / 2;
     if (heapNode[parent].priority < heapNode[child].priority)
@@ -1698,6 +1713,8 @@ void PriorityQueue::InsertLowest(const int16_t value, const float priority) {
     temp = heapNode[child];
     heapNode[child] = heapNode[parent];
     heapNode[parent] = temp;
+    heapPosition[heapNode[parent].id] = parent;
+    heapPosition[heapNode[child].id] = child;
     child = parent;
   }
 }
@@ -1705,8 +1722,12 @@ void PriorityQueue::InsertLowest(const int16_t value, const float priority) {
 // removes the smallest item from the priority queue
 int16_t PriorityQueue::RemoveLowest(void) {
   const int16_t retID = heapNode[0].id;
+  heapPosition[retID] = -1;
 
   m_size--;
+  if (m_size == 0)
+    return retID;
+
   heapNode[0] = heapNode[m_size];
 
   int16_t rightChild;
@@ -1724,11 +1745,13 @@ int16_t PriorityQueue::RemoveLowest(void) {
       break;
 
     heapNode[parent] = heapNode[child];
+    heapPosition[heapNode[parent].id] = parent;
     parent = child;
     child = (2 * parent) + 1;
   }
 
   heapNode[parent] = ref;
+  heapPosition[ref.id] = parent;
   return retID;
 }
 
@@ -1758,6 +1781,7 @@ inline const float HF_Auto(const int16_t &start, const int16_t &goal) {
 inline const float GF_CostHuman(const int16_t &index, const int16_t &parent,
                                 const uint32_t &parentFlags, const int8_t &team,
                                 const float &gravity, const bool &isZombie) {
+  BotPerf::Scope perfScope(BotPerf::Metric::PathCost, nullptr, 2);
   const float baseCost = HF_Auto(index, parent);
 
   if (parentFlags) {
@@ -1803,6 +1827,7 @@ inline const float GF_CostCareful(const int16_t &index, const int16_t &parent,
                                   const uint32_t &parentFlags,
                                   const int8_t &team, const float &gravity,
                                   const bool &isZombie) {
+  BotPerf::Scope perfScope(BotPerf::Metric::PathCost, nullptr, 2);
   if (!parentFlags)
     return HF_Auto(index, parent);
 
@@ -1864,6 +1889,7 @@ inline const float GF_CostNormal(const int16_t &index, const int16_t &parent,
                                  const uint32_t &parentFlags,
                                  const int8_t &team, const float &gravity,
                                  const bool &isZombie) {
+  BotPerf::Scope perfScope(BotPerf::Metric::PathCost, nullptr, 2);
   if (!parentFlags)
     return HF_Distance(index, parent);
 
@@ -1928,6 +1954,7 @@ inline const float GF_CostRusher(const int16_t &index, const int16_t &parent,
                                  const uint32_t &parentFlags,
                                  const int8_t &team, const float &gravity,
                                  const bool &isZombie) {
+  BotPerf::Scope perfScope(BotPerf::Metric::PathCost, nullptr, 2);
   if (!parentFlags)
     return HF_Auto(index, parent);
 
@@ -1976,8 +2003,107 @@ struct AStar {
 };
 CArray<AStar> waypoints{2};
 
+static edict_t *GetPathEnemy(Bot *bot, const int16_t destIndex) {
+  edict_t *enemy = bot->m_nearestEnemy;
+  if (FNullEnt(enemy) || !IsAlive(enemy) ||
+      (GetCachedPlayerTeam(enemy) == bot->m_team && !engine->GetFreeForAll()))
+    return nullptr;
+
+  const int enemyIndex = ENTINDEX(enemy) - 1;
+  if (enemyIndex < 0 || enemyIndex >= cmin(engine->GetMaxClients(), 32))
+    return nullptr;
+
+  int16_t enemyWaypoint = g_clients[enemyIndex].wp;
+  if (!IsValidWaypoint(enemyWaypoint))
+    enemyWaypoint = g_waypoint->FindNearest(enemy->v.origin);
+
+  return enemyWaypoint == destIndex ? enemy : nullptr;
+}
+
+bool Bot::IsPathSearchDelayed(const int16_t destIndex) {
+  if (m_failedPathGoal != destIndex ||
+      m_failedPathRetryTime <= engine->GetTime() ||
+      m_failedPathTeam != m_team || m_failedPathZombie != m_isZombieBot)
+    return false;
+
+  edict_t *enemy = GetPathEnemy(this, destIndex);
+  const Vector target = enemy ? enemy->v.origin : g_waypoint->m_paths[destIndex].origin;
+  return enemy == m_failedPathEnemy &&
+         (target - m_failedPathTarget).GetLengthSquared() < squaredf(64.0f) &&
+         (pev->origin - m_failedPathOrigin).GetLengthSquared() < squaredf(128.0f);
+}
+
+void Bot::BuildPath(const int16_t destIndex) {
+  int16_t pathLength = 0;
+  int16_t index = destIndex;
+  while (IsValidWaypoint(index) && pathLength < g_numWaypoints) {
+    pathLength++;
+    index = waypoints[index].parent;
+  }
+
+  if (IsValidWaypoint(index) || !m_navNode.Init(pathLength)) {
+    m_navNode.Clear();
+    return;
+  }
+
+  index = destIndex;
+  do {
+    if (!m_navNode.Add(index)) {
+      m_navNode.Clear();
+      return;
+    }
+
+    index = waypoints[index].parent;
+  } while (IsValidWaypoint(index));
+
+  m_navNode.Reverse();
+  if (m_navNode.HasNext() &&
+      (g_waypoint->GetPath(m_navNode.Next())->origin - pev->origin)
+              .GetLengthSquared() <
+          (g_waypoint->GetPath(m_navNode.Next())->origin -
+           g_waypoint->GetPath(m_navNode.First())->origin).GetLengthSquared())
+    m_navNode.Shift();
+
+  ChangeWptIndex(m_navNode.First());
+}
+
+void Bot::BuildClosestPath(const int16_t srcIndex, const int16_t destIndex) {
+  edict_t *enemy = GetPathEnemy(this, destIndex);
+  const Vector target = enemy ? enemy->v.origin : g_waypoint->m_paths[destIndex].origin;
+  int16_t closest = srcIndex;
+  float closestDistance = (g_waypoint->m_paths[closest].origin - target).GetLengthSquared();
+
+  // Only visited nodes have a route from this bot. Compare physical distance,
+  // since a disconnected goal has no useful waypoint-matrix distance.
+  for (int16_t i = 0; i < g_numWaypoints; i++) {
+    if (!waypoints[i].is_closed)
+      continue;
+
+    const float distance = (g_waypoint->m_paths[i].origin - target).GetLengthSquared();
+    if (distance < closestDistance ||
+        (distance == closestDistance && waypoints[i].g < waypoints[closest].g)) {
+      closest = i;
+      closestDistance = distance;
+    }
+  }
+
+  m_failedPathGoal = destIndex;
+  m_failedPathEnemy = enemy;
+  m_failedPathTeam = m_team;
+  m_failedPathZombie = m_isZombieBot;
+  m_failedPathOrigin = pev->origin;
+  m_failedPathTarget = target;
+  m_failedPathRetryTime = engine->GetTime() + 2.0f + static_cast<float>(m_index & 7) * 0.05f;
+
+  // Reuse the completed search's parents instead of running a second search.
+  // Keep the original goal so moving enemies and newly opened routes get retried.
+  BuildPath(closest);
+  FollowPath();
+}
+
 // this function finds a path from srcIndex to destIndex
 void Bot::FindPath(int16_t &srcIndex, int16_t &destIndex) {
+  BotPerf::Scope perfScope(BotPerf::Metric::FindPath, this, 1);
   if (!IsValidWaypoint(srcIndex))
     srcIndex = FindWaypoint();
 
@@ -2000,18 +2126,17 @@ void Bot::FindPath(int16_t &srcIndex, int16_t &destIndex) {
     return;
   }
 
+  if (IsPathSearchDelayed(destIndex)) {
+    FollowPath();
+    return;
+  }
+
   if (srcIndex == destIndex)
     return;
 
-  if (waypoints.NotAllocated()) {
-    waypoints.Resize(g_numWaypoints, true);
+  if ((waypoints.NotAllocated() || waypoints.Capacity() != g_numWaypoints) &&
+      !waypoints.Resize(g_numWaypoints, true))
     return;
-  }
-
-  if (waypoints.Capacity() != g_numWaypoints) {
-    waypoints.Resize(g_numWaypoints, true);
-    return;
-  }
 
   PriorityQueue openList;
   if (!openList.Setup())
@@ -2077,33 +2202,10 @@ void Bot::FindPath(int16_t &srcIndex, int16_t &destIndex) {
   openList.InsertLowest(srcIndex, srcWaypoint.f);
   while (!openList.IsEmpty()) {
     currentIndex = openList.RemoveLowest();
-    if (currentIndex == destIndex) {
-      int16_t pathLength = 0;
-      int16_t tempIndex = currentIndex;
-      while (IsValidWaypoint(tempIndex)) {
-        pathLength++;
-        tempIndex = waypoints[tempIndex].parent;
-      }
-
-      if (!m_navNode.Init(pathLength))
-        m_navNode.Clear();
-
-      do {
-        if (!m_navNode.Add(currentIndex))
-          break;
-
-        currentIndex = waypoints[currentIndex].parent;
-      } while (IsValidWaypoint(currentIndex));
-
-      m_navNode.Reverse();
-      if (m_navNode.HasNext() &&
-          (gP->GetPath(m_navNode.Next())->origin - pev->origin)
-                  .GetLengthSquared() < (gP->GetPath(m_navNode.Next())->origin -
-                                         gP->GetPath(m_navNode.First())->origin)
-                                            .GetLengthSquared())
-        m_navNode.Shift();
-
-      ChangeWptIndex(m_navNode.First());
+    if (destIndex == currentIndex) {
+      m_failedPathGoal = -1;
+      m_failedPathRetryTime = 0.0f;
+      BuildPath(currentIndex);
       return;
     }
 
@@ -2173,25 +2275,11 @@ void Bot::FindPath(int16_t &srcIndex, int16_t &destIndex) {
     }
   }
 
-  // roam around poorly :(
-  if (m_navNode.IsEmpty()) {
-    CArray<int16_t> PossiblePath;
-    for (i = 0; i < g_numWaypoints; i++) {
-      if (waypoints[i].is_closed)
-        PossiblePath.Push(i);
-    }
-
-    if (!PossiblePath.IsEmpty()) {
-      int16_t index = PossiblePath.Random();
-      FindShortestPath(srcIndex, index);
-      return;
-    }
-
-    FindShortestPath(srcIndex, destIndex);
-  }
+  BuildClosestPath(srcIndex, destIndex);
 }
 
 void Bot::FindShortestPath(int16_t &srcIndex, int16_t &destIndex) {
+  BotPerf::Scope perfScope(BotPerf::Metric::FindShortestPath, this, 1);
   if (!IsValidWaypoint(srcIndex))
     srcIndex = FindWaypoint();
 
@@ -2209,18 +2297,17 @@ void Bot::FindShortestPath(int16_t &srcIndex, int16_t &destIndex) {
     }
   }
 
+  if (IsPathSearchDelayed(destIndex)) {
+    FollowPath();
+    return;
+  }
+
   if (srcIndex == destIndex)
     return;
 
-  if (waypoints.NotAllocated()) {
-    waypoints.Resize(g_numWaypoints, true);
+  if ((waypoints.NotAllocated() || waypoints.Capacity() != g_numWaypoints) &&
+      !waypoints.Resize(g_numWaypoints, true))
     return;
-  }
-
-  if (waypoints.Capacity() != g_numWaypoints) {
-    waypoints.Resize(g_numWaypoints, true);
-    return;
-  }
 
   PriorityQueue openList;
   if (!openList.Setup())
@@ -2262,33 +2349,10 @@ void Bot::FindShortestPath(int16_t &srcIndex, int16_t &destIndex) {
   openList.InsertLowest(srcIndex, srcWaypoint.f);
   while (!openList.IsEmpty()) {
     currentIndex = openList.RemoveLowest();
-    if (currentIndex == destIndex) {
-      int16_t pathLength = 0;
-      int16_t tempIndex = currentIndex;
-      while (IsValidWaypoint(tempIndex)) {
-        pathLength++;
-        tempIndex = waypoints[tempIndex].parent;
-      }
-
-      if (!m_navNode.Init(pathLength))
-        m_navNode.Clear();
-
-      do {
-        if (!m_navNode.Add(currentIndex))
-          break;
-
-        currentIndex = waypoints[currentIndex].parent;
-      } while (IsValidWaypoint(currentIndex));
-
-      m_navNode.Reverse();
-      if (m_navNode.HasNext() &&
-          (gP->GetPath(m_navNode.Next())->origin - pev->origin)
-                  .GetLengthSquared() < (gP->GetPath(m_navNode.Next())->origin -
-                                         gP->GetPath(m_navNode.First())->origin)
-                                            .GetLengthSquared())
-        m_navNode.Shift();
-
-      ChangeWptIndex(m_navNode.First());
+    if (destIndex == currentIndex) {
+      m_failedPathGoal = -1;
+      m_failedPathRetryTime = 0.0f;
+      BuildPath(currentIndex);
       return;
     }
 
@@ -2353,6 +2417,8 @@ void Bot::FindShortestPath(int16_t &srcIndex, int16_t &destIndex) {
       }
     }
   }
+
+  BuildClosestPath(srcIndex, destIndex);
 }
 
 void Bot::FindEscapePath(int16_t &srcIndex, const Vector &dangerOrigin) {
@@ -2712,6 +2778,7 @@ bool IsBreakableTarget(edict_t* ent, bool nativeOnly)
 }
 
 void Bot::CheckTouchEntity(edict_t* entity) {
+    BotPerf::Scope perfScope(BotPerf::Metric::CheckTouchEntity, this, 2);
     if (FNullEnt(entity) || !m_isAlive)
         return;
 
@@ -2865,6 +2932,7 @@ void Bot::CheckTouchEntity(edict_t* entity) {
 }
 
 int16_t Bot::FindWaypoint(void) {
+  BotPerf::Scope perfScope(BotPerf::Metric::FindWaypoint, this, 1);
   if (m_isAlive) {
     int16_t index;
     if (m_waitForLeaveWaypoint) {
@@ -2932,7 +3000,10 @@ void Bot::IgnoreCollisionShortly(void) {
 }
 
 bool Bot::CheckWaypoint(void) {
-  if (m_isSlowThink) {
+  if (m_isSlowThink && m_waypointCheckTime != m_slowThinkTimer) {
+    // Movement runs several times while m_isSlowThink remains set.
+    m_waypointCheckTime = m_slowThinkTimer;
+
     bool usingLadderPath = IsOnLadder() ||
         (IsValidWaypoint(m_currentWaypointIndex) &&
          ((m_waypoint.flags & WAYPOINT_LADDER) != 0));
@@ -3000,6 +3071,7 @@ bool Bot::CheckWaypoint(void) {
 }
 
 void Bot::CheckStuck(const Vector &directionNormal, const float finterval) {
+  BotPerf::Scope perfScope(BotPerf::Metric::CheckStuck, this, 1);
   const float time = engine->GetTime();
   if (IsLadderJumpNoInputActive(time)) {
     m_buttons = 0;
@@ -3970,6 +4042,7 @@ bool Bot::CheckWallOnRight(void) {
 
 // this function eturns if given location would hurt Bot with falling damage
 bool Bot::IsDeadlyDrop(const Vector &targetOriginPos) {
+  BotPerf::Scope perfScope(BotPerf::Metric::IsDeadlyDrop, this, 1);
   int tries = 0;
   const Vector botPos = pev->origin;
   TraceResult tr;

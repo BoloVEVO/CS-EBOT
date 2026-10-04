@@ -23,6 +23,7 @@
 //
 
 #include "../include/core.h"
+#include "../include/perf.h"
 
 ConVar ebot_zombie_wall_hack("ebot_zombie_wall_hack", "0");
 ConVar ebot_dark_mode("ebot_dark_mode", "0");
@@ -30,7 +31,7 @@ ConVar ebot_human_target_max_distance("ebot_human_target_max_distance", "-1");
 ConVar ebot_zombie_random_target_percent("ebot_zombie_random_target_percent", "0");
 ConVar ebot_human_block_knife_switch("ebot_human_block_knife_switch", "1");
 
-static inline bool HasUsableHumanFirearm(const Bot* bot)
+static inline bool HasUsableHumanFirearm(const Bot *bot)
 {
 	if (!bot || !bot->pev)
 		return false;
@@ -39,7 +40,7 @@ static inline bool HasUsableHumanFirearm(const Bot* bot)
 	if (!weapons)
 		return false;
 
-	const WeaponSelect* selectTab = &g_weaponSelect[0];
+	const WeaponSelect *selectTab = &g_weaponSelect[0];
 	for (int i = Const_NumWeapons; i; i--)
 	{
 		const int id = selectTab[i].id;
@@ -57,13 +58,13 @@ static inline bool HasUsableHumanFirearm(const Bot* bot)
 	return false;
 }
 
-int Bot::GetNearbyFriendsNearPosition(const Vector& origin, const float radius)
+int Bot::GetNearbyFriendsNearPosition(const Vector &origin, const float radius)
 {
 	if (engine->GetFreeForAll())
 		return 0;
 
 	int count = 0;
-	for (const Clients& client : g_clients)
+	for (const Clients &client : g_clients)
 	{
 		if (!(client.flags & CFLAG_USED) || !(client.flags & CFLAG_ALIVE) || client.team != m_team || client.ent == m_myself)
 			continue;
@@ -75,10 +76,10 @@ int Bot::GetNearbyFriendsNearPosition(const Vector& origin, const float radius)
 	return count;
 }
 
-int Bot::GetNearbyEnemiesNearPosition(const Vector& origin, const float radius)
+int Bot::GetNearbyEnemiesNearPosition(const Vector &origin, const float radius)
 {
 	int count = 0;
-	for (const Clients& client : g_clients)
+	for (const Clients &client : g_clients)
 	{
 		if (!(client.flags & CFLAG_USED) || !(client.flags & CFLAG_ALIVE) || (client.team == m_team && !engine->GetFreeForAll()))
 			continue;
@@ -90,7 +91,7 @@ int Bot::GetNearbyEnemiesNearPosition(const Vector& origin, const float radius)
 	return count;
 }
 
-inline float GetDistance(const int16_t& start, const int16_t& goal)
+inline float GetDistance(const int16_t &start, const int16_t &goal)
 {
 	if (!IsValidWaypoint(start) || !IsValidWaypoint(goal))
 		return 999999999.0f;
@@ -103,6 +104,7 @@ inline float GetDistance(const int16_t& start, const int16_t& goal)
 
 void Bot::FindFriendsAndEnemiens(void)
 {
+	BotPerf::Scope perfScope(BotPerf::Metric::FindFriendsAndEnemiens, this, 1);
 	m_numEnemiesLeft = 0;
 	m_numFriendsLeft = 0;
 	m_numFriendsNear = 0;
@@ -133,7 +135,7 @@ void Bot::FindFriendsAndEnemiens(void)
 	if (m_isZombieBot)
 	{
 		bool needTarget = (!IsAlive(m_nearestEnemy) || GetCachedPlayerTeam(m_nearestEnemy) == m_team);
-		edict_t* randomEnemy = nullptr;
+		edict_t *randomEnemy = nullptr;
 		const int randomTargetPercent = cclamp(ebot_zombie_random_target_percent.GetInt(), 0, 100);
 
 		if (needTarget && randomTargetPercent > 0)
@@ -144,7 +146,7 @@ void Bot::FindFriendsAndEnemiens(void)
 				int randomEnemyCount = 0;
 				for (int i = 0; i < maxClients; ++i)
 				{
-					const Clients& randomClient = g_clients[i];
+					const Clients &randomClient = g_clients[i];
 					if (randomClient.ignore)
 						continue;
 
@@ -188,7 +190,7 @@ void Bot::FindFriendsAndEnemiens(void)
 			}
 		}
 
-		for (const Clients& client : g_clients)
+		for (const Clients &client : g_clients)
 		{
 			if (client.ignore)
 				continue;
@@ -218,7 +220,7 @@ void Bot::FindFriendsAndEnemiens(void)
 					TraceLine(myOrigin, client.ent->v.origin + client.ent->v.view_ofs, TraceIgnore::Everything, m_myself, &tr);
 					if (tr.flFraction < 1.0f)
 						continue;
-					
+
 					m_numFriendsNear++;
 					m_friendDistance = distance;
 					m_nearestFriend = client.ent;
@@ -265,11 +267,11 @@ void Bot::FindFriendsAndEnemiens(void)
 	}
 	else
 	{
-		for (const Clients& client : g_clients)
+		for (const Clients &client : g_clients)
 		{
 			if (client.ignore)
 				continue;
-			
+
 			if (!(client.flags & CFLAG_USED))
 				continue;
 
@@ -295,7 +297,7 @@ void Bot::FindFriendsAndEnemiens(void)
 					TraceLine(myOrigin, client.ent->v.origin + client.ent->v.view_ofs, TraceIgnore::Everything, m_myself, &tr);
 					if (tr.flFraction < 1.0f)
 						continue;
-					
+
 					m_numFriendsNear++;
 					m_friendDistance = distance;
 					m_nearestFriend = client.ent;
@@ -372,6 +374,7 @@ void Bot::FindFriendsAndEnemiens(void)
 
 void Bot::FindEnemyEntities(void)
 {
+	BotPerf::Scope perfScope(BotPerf::Metric::FindEnemyEntities, this, 1);
 	m_numEntitiesLeft = 0;
 	m_hasEntitiesNear = false;
 	m_nearestEntity = nullptr;
@@ -386,7 +389,7 @@ void Bot::FindEnemyEntities(void)
 	int i;
 	Vector origin;
 	float distance;
-	edict_t* entity;
+	edict_t *entity;
 	const Vector myOrigin = EyePosition();
 	const float maxTargetDistance = ebot_human_target_max_distance.GetFloat();
 	const bool limitHumanTargets = !m_isZombieBot && maxTargetDistance >= 0.0f;
@@ -394,7 +397,7 @@ void Bot::FindEnemyEntities(void)
 
 	for (i = 0; i < g_entities.Size(); i++)
 	{
-		const EnemyEntityEntry& enemyEntity = g_entities.Get(i);
+		const EnemyEntityEntry &enemyEntity = g_entities.Get(i);
 		const int requiredTarget = m_isZombieBot ? EnemyEntityTarget_ZombieBots : EnemyEntityTarget_HumanBots;
 		if (!(enemyEntity.targetMask & requiredTarget))
 			continue;
@@ -433,9 +436,9 @@ void Bot::FireWeapon(const float distance)
 {
 	if (m_isZombieBot)
 		return;
-	
+
 	char i;
-	WeaponSelect* selectTab = &g_weaponSelect[0];
+	WeaponSelect *selectTab = &g_weaponSelect[0];
 	if (m_isSlowThink)
 	{
 		char id, chosenWeaponIndex = -1;
@@ -529,7 +532,7 @@ void Bot::FireWeapon(const float distance)
 				m_buttons |= IN_ATTACK2;
 			else if (pev->fov < 90.0f && distance < 250.0f) // else should the bot restore the normal view ?
 				m_buttons |= IN_ATTACK2;
-			
+
 			m_zoomCheckTime = engine->GetTime() + crandomfloat(0.75f, 1.25f);
 		}
 		else if (!(m_buttons & IN_ATTACK) && !(m_oldButtons & IN_ATTACK) && !(m_buttons & IN_ATTACK2) && !(m_oldButtons & IN_ATTACK2))
@@ -562,6 +565,7 @@ void Bot::FireWeapon(const float distance)
 
 void Bot::KnifeAttack(void)
 {
+	BotPerf::Scope perfScope(BotPerf::Metric::KnifeAttack, this, 1);
 	Vector origin;
 	if (!m_hasEntitiesNear || m_enemyDistance < m_entityDistance)
 		origin = m_enemyOrigin;
@@ -624,7 +628,7 @@ bool Bot::IsSniper(void)
 
 bool Bot::UsesRifle(void)
 {
-	WeaponSelect* selectTab = &g_weaponSelect[0];
+	WeaponSelect *selectTab = &g_weaponSelect[0];
 	int count = 0;
 
 	while (selectTab->id)
@@ -644,7 +648,7 @@ bool Bot::UsesRifle(void)
 
 bool Bot::UsesPistol(void)
 {
-	WeaponSelect* selectTab = &g_weaponSelect[0];
+	WeaponSelect *selectTab = &g_weaponSelect[0];
 	int count = 0;
 
 	// loop through all the weapons until terminator is found
@@ -714,7 +718,7 @@ void Bot::SelectBestWeapon(void)
 		return;
 
 	int i, id;
-	const WeaponSelect* selectTab = &g_weaponSelect[0];
+	const WeaponSelect *selectTab = &g_weaponSelect[0];
 	int chosenWeaponIndex = -1;
 	for (i = Const_NumWeapons; i; i--)
 	{
@@ -741,7 +745,7 @@ void Bot::SelectBestWeapon(void)
 int Bot::GetHighestWeapon(void)
 {
 	int i;
-	const WeaponSelect* selectTab = &g_weaponSelect[0];
+	const WeaponSelect *selectTab = &g_weaponSelect[0];
 	for (i = Const_NumWeapons; i; i--)
 	{
 		if (pev->weapons & (1 << selectTab[i].id))
@@ -751,7 +755,7 @@ int Bot::GetHighestWeapon(void)
 	return -1;
 }
 
-void Bot::SelectWeaponByName(const char* name)
+void Bot::SelectWeaponByName(const char *name)
 {
 	if (IsNullString(name))
 		return;
